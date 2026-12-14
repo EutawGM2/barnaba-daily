@@ -10,12 +10,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: pip install requests
-      - name: DC
-        run: python .github/probe/docs.py https://abca.dc.gov/service/board-meeting-agendas https://abca.dc.gov/page/public-notices
-      - name: AA and Howard
-        run: python .github/probe/docs.py https://www.aacounty.org/board-of-license-commissioners/hearing-calendar https://cc.howardcountymd.gov/liquor-license/alcoholic-beverage-hearing-board-agendas-and-minutes https://apps.howardcountymd.gov/Olis/UpcomingHearings
-      - name: Delaware
-        run: |
-          for u in https://oabcc.delaware.gov/feed/ "https://oabcc.delaware.gov/wp-json/wp/v2/pages?search=application&per_page=10&_fields=link,title" "https://oabcc.delaware.gov/wp-json/wp/v2/posts?per_page=10&_fields=link,title,date"; do
-            echo "::notice title=DE $u::$(curl -sL -m 25 -A BarnabaDailyBot/1.0 "$u" | tr '\n' ' ' | head -c 1500)"
-          done
+      - run: pip install pypdf
+      - name: PDFs
+        run: python .github/probe/pdf.py "https://abca.dc.gov/sites/default/files/dc/sites/abra/documents/Calendar%20Monday%20December%207%2C%202026.pdf" "https://cc.howardcountymd.gov/sites/default/files/2026-12/ABHB%20Agenda%201.12.2027.pdf"

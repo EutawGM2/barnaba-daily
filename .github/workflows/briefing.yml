@@ -1,0 +1,48 @@
+name: Morning briefing
+
+# Writes the 6 AM briefing. Cron times are UTC: these runs cover 4:00-6:45 AM New York time in both
+# winter and summer. The script writes the briefing once, at the first run after 5:00 AM.
+on:
+  schedule:
+    - cron: "2,17,32,47 9,10 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Write a new briefing now, even if today's is already written"
+        type: boolean
+        default: false
+
+concurrency: briefing
+
+jobs:
+  briefing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      AI_ENGINE: gemini
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ingest/requirements.txt
+      - run: pip install -r ingest/requirements.txt
+
+      - name: Is it time?
+        id: gate
+        run: python ingest/briefing.py --should-run ${{ inputs.force && '--force' || '' }}
+
+      - name: Collect the latest stories first
+        if: steps.gate.outputs.run == 'true'
+        run: python ingest/ingest.py
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+
+      - name: Write the briefing
+        if: steps.gate.outputs.run == 'true'
+        run: python ingest/briefing.py ${{ inputs.force && '--force' || '' }}

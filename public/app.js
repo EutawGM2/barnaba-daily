@@ -2,6 +2,9 @@
 (() => {
   'use strict';
 
+  // Filled in by the deploy workflow; "__APP_VERSION__" left as-is means a local test copy.
+  const APP_VERSION = '__APP_VERSION__';
+  const IS_DEV = APP_VERSION.indexOf('_') === 0;
   const TABS = ['front', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
   const TAB_NAMES = { front: 'Front Page', world: 'Nation & World', trade: 'The Trade', sports: 'Sports Desk', markets: 'Markets', tech: 'Tech', film: 'Film' };
   const view = document.getElementById('view');
@@ -167,9 +170,60 @@
 
   const colophon = '<div class="colophon"><div class="pf">Barnaba Daily</div><div>Pull down to refresh · swipe for sections</div></div>';
 
+  // ---------- the morning briefing ----------
+  function sourcesHtml(links) {
+    return (links || []).map((l) => `<a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener" title="${esc(l.title)}">${esc(l.source || 'Source')}</a>`).join(' · ');
+  }
+
+  function freshBriefing(b) {
+    return b && b.generated_at && Date.now() / 1000 - b.generated_at < 20 * 3600;
+  }
+
+  function briefingBoxHtml(b) {
+    if (!freshBriefing(b) || !(b.top || []).length) return '';
+    return `<section class="brief-box" aria-label="Morning briefing">
+      <div class="brief-head"><h2 class="pf">The Morning Briefing</h2><span class="sc muted">Top line</span></div>
+      <ol>${b.top.map((t) => `<li>${esc(t.text)} <span class="src">${sourcesHtml(t.links)}</span></li>`).join('')}</ol>
+      <a class="brief-more" href="#briefing">Read the full briefing →</a>
+    </section>`;
+  }
+
+  function renderBriefing(b) {
+    if (!b) return '<h2 class="page-title">The Morning Briefing</h2><div class="empty">The first briefing arrives tomorrow at 6:00 AM.</div>';
+    const items = (list) => list.map((t) => `<li>${esc(t.text)} <span class="src">${sourcesHtml(t.links)}</span></li>`).join('');
+    return `<h2 class="page-title">The Morning Briefing</h2>
+      <div class="brief-dateline"><span>${esc(b.dateline || '')}</span><span class="edition">${esc(b.edition || '')}</span></div>
+      ${b.fallback ? '<p class="note">The AI summary wasn’t available this morning, so here are the top headlines.</p>' : ''}
+      ${(b.top || []).length ? `<section class="brief-sec"><h3 class="sc label">Top line</h3><ol class="brief-top">${items(b.top)}</ol></section>` : ''}
+      ${(b.sections || []).filter((sec) => sec.items.length).map((sec) => `<section class="brief-sec">
+        <h3 class="sc label">${esc(sec.title)} <a class="more" href="#${esc(sec.key)}">More →</a></h3>
+        <ul>${items(sec.items)}</ul></section>`).join('')}
+      <div class="stamp">Every item links to the stories it's based on.</div>` + colophon;
+  }
+
+  async function showBriefing() {
+    const cached = store.get('bd-briefing', null);
+    view.innerHTML = cached ? renderBriefing(cached) : skeleton();
+    const b = await loadBriefing(true);
+    if (current === 'briefing') view.innerHTML = renderBriefing(b || cached);
+  }
+
+  async function loadBriefing(fresh) {
+    try {
+      const res = await fetch('/api/briefing', { cache: fresh ? 'no-cache' : 'default' });
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(res.status);
+      const b = await res.json();
+      store.set('bd-briefing', b);
+      return b;
+    } catch {
+      return store.get('bd-briefing', null);
+    }
+  }
+
   function renderFront(d) {
     if (!d.lead && !(d.secondary || []).length) return emptyHtml();
-    let html = leadHtml(d.lead, d.lead ? TAB_NAMES[d.lead.tab] : '') + gridHtml(d.secondary, true);
+    let html = briefingBoxHtml(store.get('bd-briefing', null)) + leadHtml(d.lead, d.lead ? TAB_NAMES[d.lead.tab] : '') + gridHtml(d.secondary, true);
     for (const sec of d.sections || []) {
       const boxes = sec.boxes || [];
       if (!sec.stories.length && !boxes.some((b) => b.stories.length)) continue;
@@ -232,6 +286,7 @@
       if (!res.ok) throw new Error(res.status);
       const data = await res.json();
       store.set(`bd-feed-${tab}`, data);
+      if (tab === 'front') await loadBriefing(refresh);
       if (current === tab) paint(tab, data);
     } catch {
       if (current === tab) {
@@ -282,11 +337,11 @@
         <p style="margin-bottom:10px">Clears the stories kept on this phone (your Saved list stays).</p>
         <button class="btn" data-clear>Clear stored stories</button></div>
       <div class="setting"><h3 class="sc">App version</h3>
-        <p style="margin-bottom:10px">If a tab or a new feature isn't showing up, this reloads the newest version of the app.</p>
+        <p style="margin-bottom:10px">This phone has version <b>${esc(IS_DEV ? 'test copy' : APP_VERSION)}</b>. If a tab or a new feature isn't showing up, this reloads the newest version of the app.</p>
         <button class="btn" data-update>Get the latest version</button></div>
       <div class="setting"><h3 class="sc">Coming soon</h3>
-        <p>The 6 AM briefing, watchlists, muting outlets, “learn from my taps” and line-move alerts arrive in the next phases.</p></div>
-      <div class="colophon"><div class="pf">Barnaba Daily</div><div>Phase 1 edition</div></div>`;
+        <p>Watchlists, muting outlets, “learn from my taps” and line-move alerts arrive in the next phases.</p></div>
+      <div class="colophon"><div class="pf">Barnaba Daily</div></div>`;
   }
 
   function applyTheme(t) {
@@ -298,7 +353,7 @@
 
   function route() {
     const name = (location.hash || '#front').slice(1);
-    const next = TABS.includes(name) || name === 'saved' || name === 'settings' ? name : 'front';
+    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) ? name : 'front';
     const changed = next !== current;
     current = next;
     tabsNav.querySelectorAll('a').forEach((a) => {
@@ -306,7 +361,8 @@
       else a.removeAttribute('aria-current');
     });
     if (changed && window.scrollY > 200) window.scrollTo(0, document.querySelector('.tabs').offsetTop);
-    if (current === 'saved') showSaved();
+    if (current === 'briefing') showBriefing();
+    else if (current === 'saved') showSaved();
     else if (current === 'settings') showSettings();
     else showFeed(current);
   }
@@ -367,6 +423,7 @@
   // Coming back to the app after a while: fetch fresh stories.
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) checkVersion();
     if (document.hidden) hiddenAt = Date.now();
     else if (hiddenAt && Date.now() - hiddenAt > 10 * 60 * 1000 && TABS.includes(current)) showFeed(current, { refresh: true });
   });
@@ -385,6 +442,22 @@
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
       .then((reg) => reg.update()).catch(() => {}));
   }
+
+  // Each time the app opens or comes back to the screen, compare its version with the live one;
+  // if they differ, load the new version (once per version, so it can never loop).
+  async function checkVersion() {
+    if (IS_DEV || !navigator.onLine) return;
+    try {
+      const res = await fetch('/version.json', { cache: 'no-store' });
+      if (!res.ok) return;
+      const { version } = await res.json();
+      if (!version || version === APP_VERSION) return;
+      if (sessionStorage.getItem('bd-updated-to') === version) return;
+      sessionStorage.setItem('bd-updated-to', version);
+      forceUpdate();
+    } catch { /* offline */ }
+  }
+  checkVersion();
 
   // Settings button: throw away every saved copy of the app and load the latest.
   async function forceUpdate() {

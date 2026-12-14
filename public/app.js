@@ -631,6 +631,7 @@
     if (!document.body.contains(box)) return;
     box.innerHTML = `<h3 class="sc">Weather location</h3>
       <p>The Front Page shows the weather for <b>${esc(place ? place.name : '…')}</b>.</p>
+      ${'geolocation' in navigator ? '<button class="btn" data-wx-locate style="margin:8px 0 4px">Use my current location</button>' : ''}
       <form class="add-row" data-wx-search>
         <input type="text" name="q" maxlength="80" placeholder="Search a town or ZIP code" aria-label="Search for a weather location" autocomplete="off">
         <button class="btn" type="submit">Search</button>
@@ -648,16 +649,31 @@
     } catch { toast('Couldn’t search right now. Try again when online.'); }
   }
 
+  function locateWeather() {
+    toast('Finding your location…');
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      try {
+        const r = await post('/api/weather/locate', { lat: pos.coords.latitude, lon: pos.coords.longitude });
+        savePickedWeather(r);
+      } catch { toast('Couldn’t save that. Try again when online.'); }
+    }, (err) => {
+      toast(err.code === 1 ? 'Location is off for Barnaba Daily. You can search a town instead.' : 'Couldn’t find your location. Try again.');
+    }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 });
+  }
+
+  function savePickedWeather(r) {
+    const live = store.get('bd-live', null) || {};
+    live.weather = r.weather;
+    store.set('bd-live', live);
+    toast(`Weather now shows ${r.place.name}`);
+    loadWeatherPlace();
+  }
+
   async function pickWeather(i) {
     const p = (loadWeatherPlace.results || [])[i];
     if (!p) return;
     try {
-      const r = await post('/api/weather/place', p);
-      const live = store.get('bd-live', null) || {};
-      live.weather = r.weather;
-      store.set('bd-live', live);
-      toast(`Weather now shows ${p.name}`);
-      loadWeatherPlace();
+      savePickedWeather(await post('/api/weather/place', p));
     } catch { toast('Couldn’t save that. Try again when online.'); }
   }
 
@@ -884,6 +900,7 @@
         .catch(() => toast('Couldn’t reach the newsroom. Try again when online.'));
       return;
     }
+    if (e.target.closest('[data-wx-locate]')) { locateWeather(); return; }
     const wp = e.target.closest('[data-wx-pick]');
     if (wp) { pickWeather(Number(wp.dataset.wxPick)); return; }
     if (e.target.closest('[data-push-on]')) { pushOn(); return; }

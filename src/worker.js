@@ -4,7 +4,7 @@ import { ALERT_DEFAULTS, alertSettings, runCron, runPart } from './live.js';
 import { sendPush } from './push.js';
 import { makeReader } from './reader.js';
 import { handleEmail } from './newsletters.js';
-import { getPlace, searchPlaces, setPlace } from './weather.js';
+import { getPlace, nameForPoint, searchPlaces, setPlace } from './weather.js';
 
 const TABS = ['sports', 'film', 'tech', 'markets', 'trade', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
@@ -103,6 +103,16 @@ async function route(request, env, url, ctx) {
     const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
     if (q.length < 2) return json({ places: [] });
     return json({ places: await searchPlaces(q) }, 200, 3600);
+  }
+
+  // "Use my current location": the phone sends its position; we name the town and switch the weather to it.
+  if (path === '/api/weather/locate' && method === 'POST') {
+    const b = await body(request);
+    const lat = Number(b.lat), lon = Number(b.lon);
+    if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return json({ error: 'bad_place' }, 400);
+    const place = await setPlace(env, { name: await nameForPoint(lat, lon), lat, lon });
+    const weather = await runPart(env, 'weather');
+    return json({ place, weather });
   }
 
   if (path === '/api/weather/place' && method === 'POST') {

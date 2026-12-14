@@ -44,6 +44,7 @@ jobs:
           sleep 10
           curl -sS --max-time 60 "$URL/api/live/check?part=weather" -o wx.json
           echo "::notice title=Live weather::$(jq -c '{place, current, today: .days[0], hours: (.hours | length), days: (.days | length), alerts, errors}' wx.json | sed 's/%/%25/g')"
+          echo "::notice title=Name for a phone location::$(curl -sS --max-time 30 -H 'user-agent: BarnabaDaily/1.0 (personal news app; github.com/EutawGM2/barnaba-daily)' https://api.weather.gov/points/39.0704,-76.5452 | jq -c '.properties.relativeLocation.properties | {city, state}')"
           echo "::notice title=Place search::$(curl -sS --max-time 30 "$URL/api/weather/places?q=Annapolis" | jq -c '[.places[] | .name + " (" + .detail + ")"]')"
           for part in nfl other markets; do
             curl -sS --max-time 60 "$URL/api/live/check?part=$part&debug=1" -o "$part.json" -w "$part HTTP %{http_code}\n"

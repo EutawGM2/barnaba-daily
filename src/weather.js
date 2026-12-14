@@ -1,7 +1,8 @@
 // Weather for the Front Page: Open-Meteo forecasts (free, no key) and National Weather Service alerts (free, US).
-// The Worker's cron refreshes it every 30 minutes into KV; the location is a setting (default Baltimore).
+// The Worker's cron refreshes it every 30 minutes into KV; the location is a setting (default Severna Park, MD),
+// or the phone's location when "Use my current location" is tapped in Settings.
 
-const DEFAULT_PLACE = { name: 'Baltimore, MD', lat: 39.2904, lon: -76.6122 };
+const DEFAULT_PLACE = { name: 'Severna Park, MD', lat: 39.0704, lon: -76.5452 };
 const NWS_UA = 'BarnabaDaily/1.0 (personal news app; github.com/EutawGM2/barnaba-daily)';
 const STATES = {
   Alabama: 'AL', Alaska: 'AK', Arizona: 'AZ', Arkansas: 'AR', California: 'CA', Colorado: 'CO', Connecticut: 'CT', Delaware: 'DE',
@@ -42,6 +43,20 @@ export async function setPlace(env, p) {
   const place = { name, lat: Math.round(lat * 1e4) / 1e4, lon: Math.round(lon * 1e4) / 1e4 };
   await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('weather_place', ?)").bind(JSON.stringify(place)).run();
   return place;
+}
+
+// The phone's location → a town name, from the National Weather Service (US only; elsewhere "Your location").
+export async function nameForPoint(lat, lon) {
+  try {
+    const res = await fetch(`https://api.weather.gov/points/${lat.toFixed(4)},${lon.toFixed(4)}`, {
+      headers: { 'user-agent': NWS_UA, accept: 'application/geo+json' }, signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const p = (await res.json()).properties?.relativeLocation?.properties;
+      if (p && p.city) return `${p.city}, ${p.state}`;
+    }
+  } catch { /* fall through */ }
+  return 'Your location';
 }
 
 export async function searchPlaces(q) {

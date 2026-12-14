@@ -113,7 +113,9 @@ export function parseEvent(e, league, isTeam) {
   const away = c.competitors.find((x) => x.homeAway === 'away');
   if (!home || !away) return null;
   const st = (e.status && e.status.type) || {};
-  const side = (x) => ({ abbr: x.team.abbreviation, name: x.team.displayName, short: x.team.shortDisplayName || x.team.name, score: x.score ?? null });
+  const hex = (c) => (/^[0-9a-f]{6}$/i.test(c || '') ? `#${c}` : null);
+  const side = (x) => ({ abbr: x.team.abbreviation, name: x.team.displayName, short: x.team.shortDisplayName || x.team.name,
+    score: x.score ?? null, color: hex(x.team.color), alt: hex(x.team.alternateColor) });
   const g = {
     id: `${league}:${e.id}`, espn: e.id, league, name: e.shortName || `${away.team.abbreviation} @ ${home.team.abbreviation}`,
     start: Math.floor(Date.parse(e.date) / 1000), state: st.state || 'pre', detail: st.shortDetail || '',
@@ -166,12 +168,17 @@ async function markets(env, w) {
   const quotes = {};
   try {
     const symbols = all.map(([, s]) => s).join(',');
-    const j = await getJson(`https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encodeURIComponent(symbols)}&range=1d&interval=1d`);
+    // 15-minute prices over the latest session, for the little chart line under each quote.
+    const j = await getJson(`https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encodeURIComponent(symbols)}&range=1d&interval=15m`);
     for (const r of j.spark?.result || []) {
-      const m = r.response?.[0]?.meta;
+      const resp = r.response?.[0];
+      const m = resp?.meta;
       if (m && m.regularMarketPrice != null) {
         const prev = m.chartPreviousClose ?? m.previousClose;
-        quotes[r.symbol] = { price: m.regularMarketPrice, prev, at: m.regularMarketTime };
+        const closes = (resp.indicators?.quote?.[0]?.close || []).filter((x) => typeof x === 'number');
+        const step = Math.max(1, Math.ceil(closes.length / 32));
+        const spark = closes.filter((_, i) => i % step === 0 || i === closes.length - 1).map((x) => Math.round(x * 100) / 100);
+        quotes[r.symbol] = { price: m.regularMarketPrice, prev, at: m.regularMarketTime, spark };
       }
     }
   } catch (err) {
@@ -191,7 +198,8 @@ async function markets(env, w) {
     const q = quotes[s];
     if (!q) return null;
     const change = q.prev ? q.price - q.prev : null;
-    return { name, symbol: s, kind, price: q.price, change, pct: change !== null && q.prev ? (change / q.prev) * 100 : null, at: q.at };
+    return { name, symbol: s, kind, price: q.price, change, pct: change !== null && q.prev ? (change / q.prev) * 100 : null, at: q.at,
+      prev: q.prev ?? null, spark: q.spark && q.spark.length > 2 ? q.spark : null };
   };
   return {
     indexes: idx.map((x) => row(x, 'index')).filter(Boolean),

@@ -263,7 +263,7 @@
 
   function leadHtml(s, label) {
     if (!remember(s)) return '';
-    return `<article class="lead" data-source="${esc(s.source || '')}">
+    return `<article class="lead d-${esc(s.tab)}" data-source="${esc(s.source || '')}">
       ${label ? `<div class="sc label">${esc(label)}</div>` : ''}
       ${s.image ? link(s, `<img class="photo" src="${esc(safeUrl(s.image))}" alt="" loading="eager" referrerpolicy="no-referrer" onerror="this.remove()">`) : ''}
       <h2>${link(s, esc(s.title))}</h2>
@@ -277,7 +277,7 @@
     if (!list || !list.length) return '';
     return `<section class="grid" aria-label="More top stories">${list.map((s) => {
       remember(s);
-      return `<article data-source="${esc(s.source || '')}">
+      return `<article class="d-${esc(s.tab)}" data-source="${esc(s.source || '')}">
         ${showLabel ? `<div class="sc label">${esc(TAB_NAMES[s.tab] || '')}</div>` : ''}
         <h3>${link(s, esc(s.title))}</h3>
         <div class="meta">${byline(s)}${actions(s)}</div>
@@ -345,7 +345,7 @@
       ${b.weather ? `<p class="brief-wx"><span class="sc">Weather</span> ${esc(b.weather)}</p>` : ''}
       ${b.fallback ? '<p class="note">The AI summary wasn’t available this morning, so here are the top headlines.</p>' : ''}
       ${(b.top || []).length ? `<section class="brief-sec"><h3 class="sc label">Top line</h3><ol class="brief-top">${items(b.top)}</ol></section>` : ''}
-      ${(b.sections || []).filter((sec) => sec.items.length).map((sec) => `<section class="brief-sec">
+      ${(b.sections || []).filter((sec) => sec.items.length).map((sec) => `<section class="brief-sec d-${esc(sec.key)}">
         <h3 class="sc label">${esc(sec.title)} <a class="more" href="#${esc(sec.key)}">More →</a></h3>
         <ul>${items(sec.items)}</ul></section>`).join('')}
       <div class="stamp">Every item links to the stories it's based on.</div>` + colophon;
@@ -377,7 +377,7 @@
     for (const sec of d.sections || []) {
       const boxes = sec.boxes || [];
       if (!sec.stories.length && !boxes.some((b) => b.stories.length)) continue;
-      html += `<section class="section" aria-label="${esc(sec.title)}">
+      html += `<section class="section d-${esc(sec.tab)}" aria-label="${esc(sec.title)}">
         <h2 class="sc label">${esc(sec.title)}${TABS.includes(sec.tab) ? ` <a class="more" href="#${esc(sec.tab)}">More →</a>` : ''}</h2>
         ${sec.stories.map((s) => itemHtml(s)).join('')}
         ${boxes.map((b) => boxHtml(b)).join('')}
@@ -453,22 +453,37 @@
   }
 
   function paint(tab, data) {
+    view.className = tab === 'front' ? '' : `d-${tab}`; // each desk has its own color
     const live = store.get('bd-live', null);
     view.innerHTML = (tab === 'front' ? weatherHtml(live && live.weather) : '') + stripHtml(tab, live) +
       (tab === 'front' ? renderFront(data) : renderTab(tab, data));
   }
 
   // ---------- weather ----------
-  function wxGlyph(code, day = true) {
-    const t = (c) => c + '\uFE0E'; // plain (newspaper) symbols, not color emoji
-    if (code === 0 || code === 1) return day ? t('☀') : t('☾');
-    if (code === 2) return day ? t('⛅') : t('☁');
-    if (code === 3 || code === 45 || code === 48) return t('☁');
-    if (code >= 71 && code <= 77 || code === 85 || code === 86) return t('❄');
-    if (code >= 95) return t('⚡');
-    if (code >= 51) return t('☂');
-    return '';
+  // The kind of weather, for colors: sun, moon, partly, cloud, fog, rain, snow, storm.
+  function wxKind(code, day = true) {
+    if (code === 0 || code === 1) return day ? 'sun' : 'moon';
+    if (code === 2) return day ? 'partly' : 'cloud';
+    if (code === 3) return 'cloud';
+    if (code === 45 || code === 48) return 'fog';
+    if (code >= 71 && code <= 77 || code === 85 || code === 86) return 'snow';
+    if (code >= 95) return 'storm';
+    if (code >= 51) return 'rain';
+    return 'cloud';
   }
+
+  const WX_CHAR = { sun: '☀', moon: '☾', partly: '⛅', cloud: '☁', fog: '☁', rain: '☂', snow: '❄', storm: '⚡' };
+  function wxGlyph(code, day = true) {
+    const k = wxKind(code, day);
+    return `<span class="g g-${k}">${WX_CHAR[k]}\uFE0E</span>`; // plain symbols (not emoji), colored by CSS
+  }
+
+  // Temperature → color band, from freezing blue to hot red.
+  function tempClass(t) {
+    if (t === null || t === undefined) return '';
+    return t <= 32 ? 't-freeze' : t < 50 ? 't-cold' : t < 70 ? 't-mild' : t < 85 ? 't-warm' : 't-hot';
+  }
+  const temp = (t) => `<span class="${tempClass(t)}">${esc(t)}°</span>`;
 
   function hourLabel(iso) {
     const h = Number(String(iso).slice(11, 13));
@@ -485,16 +500,18 @@
     const today = (w.days || [])[0] || {};
     const alerts = (w.alerts || []).map((a) => `<div class="wx-alert">⚠\uFE0E ${esc(a.event)}${a.ends ? ` until ${esc(new Date(a.ends).toLocaleString('en-US',
       { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }))}` : ''}</div>`).join('');
-    const cell = (label, glyph, main, sub) => `<div class="wx-cell"><div class="wx-l">${esc(label)}</div><div class="wx-g">${glyph}</div>
-      <div class="wx-m">${esc(main)}</div>${sub ? `<div class="wx-s">${esc(sub)}</div>` : ''}</div>`;
-    const hours = (w.hours || []).map((h) => cell(hourLabel(h.time), wxGlyph(h.code, h.day), `${h.temp}°`, h.pop ? `${h.pop}%` : ''));
-    const days = (w.days || []).slice(1, 4).map((d) => cell(dayLabel(d.date), wxGlyph(d.code), `${d.hi}° / ${d.lo}°`, d.pop ? `${d.pop}%` : ''));
-    return `<section class="weather" aria-label="Weather">
+    // Chance of rain: blue text with a small bar.
+    const pop = (p) => (p ? `<div class="wx-s pop">${esc(p)}%<i style="width:${Math.min(100, Math.max(8, p))}%"></i></div>` : '<div class="wx-s">&nbsp;</div>');
+    const cell = (label, glyph, main, p) => `<div class="wx-cell"><div class="wx-l">${esc(label)}</div><div class="wx-g">${glyph}</div>
+      <div class="wx-m">${main}</div>${pop(p)}</div>`;
+    const hours = (w.hours || []).map((h) => cell(hourLabel(h.time), wxGlyph(h.code, h.day), temp(h.temp), h.pop));
+    const days = (w.days || []).slice(1, 4).map((d) => cell(dayLabel(d.date), wxGlyph(d.code), `${temp(d.hi)} <span class="lo">${temp(d.lo)}</span>`, d.pop));
+    return `<section class="weather wx-${wxKind(c.code, c.day)}" aria-label="Weather">
       <div class="wx-head"><span class="sc">Weather · ${esc(w.place || '')}</span><a class="more" href="#settings">Change</a></div>
       <div class="wx-now">
-        <div class="wx-temp">${wxGlyph(c.code, c.day)}<span>${esc(c.temp)}°</span></div>
-        <div class="wx-desc"><b>${esc(c.text)}</b>, feels like ${esc(c.feels)}°<br>
-          High ${esc(today.hi)}° · Low ${esc(today.lo)}°${today.pop ? ` · ${esc(today.pop)}% chance of rain` : ''}${c.wind ? ` · Wind ${esc(c.wind)} mph` : ''}</div>
+        <div class="wx-temp">${wxGlyph(c.code, c.day)}<span class="${tempClass(c.temp)}">${esc(c.temp)}°</span></div>
+        <div class="wx-desc"><b>${esc(c.text)}</b>, feels like ${temp(c.feels)}<br>
+          High ${temp(today.hi)} · Low ${temp(today.lo)}${today.pop ? ` · <span class="pop-t">${esc(today.pop)}% chance of rain</span>` : ''}${c.wind ? ` · Wind ${esc(c.wind)} mph` : ''}</div>
       </div>
       ${alerts}
       ${hours.length ? `<div class="wx-grid">${hours.join('')}</div>` : ''}
@@ -521,7 +538,8 @@
 
   function gameCell(g) {
     const pre = g.state === 'pre';
-    const row = (t) => `<div class="g-row"><span>${esc(t.abbr)}</span>${pre ? '' : `<b>${esc(t.score ?? '')}</b>`}</div>`;
+    const tc = (t) => (/^#[0-9a-f]{6}$/i.test(t.color || '') ? ` style="--tc:${t.color}"` : '');
+    const row = (t) => `<div class="g-row"><span class="tm"${tc(t)}>${esc(t.abbr)}</span>${pre ? '' : `<b>${esc(t.score ?? '')}</b>`}</div>`;
     const moved = g.openSpread !== null && g.openSpread !== undefined && g.spread !== g.openSpread;
     const line = [fmtLine(g, g.spread), g.total ? `O/U ${g.total}` : ''].filter(Boolean).join(' · ');
     return `<div class="cell${g.team ? ' mine' : ''}${g.state === 'in' ? ' live' : ''}">
@@ -531,13 +549,29 @@
     </div>`;
   }
 
+  // A small chart of the day's 15-minute prices, with yesterday's close as a dotted line.
+  function sparkSvg(q, up) {
+    const pts = q.spark;
+    if (!pts || pts.length < 3) return '';
+    const W = 84, H = 24;
+    const all = q.prev ? [...pts, q.prev] : pts;
+    const lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+    const y = (v) => (H - 2 - ((v - lo) / span) * (H - 4)).toFixed(1);
+    const line = pts.map((v, i) => `${((i / (pts.length - 1)) * W).toFixed(1)},${y(v)}`).join(' ');
+    const base = q.prev ? `<line x1="0" x2="${W}" y1="${y(q.prev)}" y2="${y(q.prev)}" class="sp-prev"/>` : '';
+    return `<svg class="spark ${up ? 'up' : 'down'}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">
+      ${base}<polygon points="0,${H} ${line} ${W},${H}" class="sp-fill"/><polyline points="${line}" class="sp-line"/></svg>`;
+  }
+
   function quoteCell(q) {
     const up = (q.change || 0) >= 0;
     const price = q.price >= 1000 ? q.price.toLocaleString('en-US', { maximumFractionDigits: 0 }) : q.price.toFixed(2);
-    return `<div class="cell">
+    const has = q.change !== null && q.change !== undefined && q.pct !== null;
+    return `<div class="cell q ${has ? (up ? 'up' : 'down') : ''}">
       <div class="c-top">${esc(q.name)}</div>
       <div class="q-price">${esc(price)}</div>
-      ${q.change !== null ? `<div class="q-chg ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${esc(Math.abs(q.pct).toFixed(2))}%</div>` : ''}
+      ${has ? `<div class="q-chg ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${esc(Math.abs(q.pct).toFixed(2))}%</div>` : ''}
+      ${sparkSvg(q, up)}
     </div>`;
   }
 
@@ -869,6 +903,7 @@
       else a.removeAttribute('aria-current');
     });
     if (changed && window.scrollY > 200) window.scrollTo(0, document.querySelector('.tabs').offsetTop);
+    if (!TABS.includes(current)) view.className = '';
     if (current.startsWith('read/')) showReader(current.slice(5));
     else if (current === 'briefing') showBriefing();
     else if (current === 'saved') showSaved();

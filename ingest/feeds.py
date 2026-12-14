@@ -25,7 +25,20 @@ def gnews(query, tab, name, days=2, **extra):
     }
 
 
+# Chris's priority sources: shown first and marked "priority". The app only lists headlines and
+# links out; anything behind a login opens on the outlet's own site.
+PRIORITY_REASON = "One of your priority sources."
+
 FEEDS = [
+    # ---------- Priority sources ----------
+    # AP blocks robot readers of its site, so read it through Google News.
+    gnews("site:apnews.com", "world", "AP News", source="AP News", priority=True, top=True, reason=PRIORITY_REASON),
+    {"name": "FanGraphs", "url": "https://blogs.fangraphs.com/feed/", "tab": "sports", "source": "FanGraphs",
+     "priority": True, "reason": PRIORITY_REASON},
+    {"name": "PFF", "url": "https://www.pff.com/feed", "tab": "sports", "source": "PFF", "priority": True, "reason": PRIORITY_REASON},
+    # Subvertadown is mostly weekly rankings (a quick link on the Sports Desk); this catches any articles.
+    gnews("site:subvertadown.com", "sports", "Subvertadown", days=7, source="Subvertadown", priority=True, reason=PRIORITY_REASON),
+
     # ---------- Nation & World ----------
     {"name": "NPR", "url": "https://feeds.npr.org/1001/rss.xml", "tab": "world", "source": "NPR", "top": True},
     {"name": "BBC News", "url": "https://feeds.bbci.co.uk/news/rss.xml", "tab": "world", "source": "BBC News", "top": True},

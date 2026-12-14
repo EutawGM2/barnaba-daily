@@ -111,7 +111,7 @@
   }
 
   function byline(s) {
-    return `<span class="byline">${s.source ? `<b>${esc(s.source)}</b> · ` : ''}${esc(ago(s.published_at))}</span>`;
+    return `<span class="byline">${s.priority ? '<span class="pri">Priority</span> ' : ''}${s.source ? `<b>${esc(s.source)}</b> · ` : ''}${esc(ago(s.published_at))}</span>`;
   }
 
   function link(s, inner) {
@@ -177,9 +177,21 @@
     return html + stamp(d.updated) + colophon;
   }
 
+  const QUICK_LINKS = {
+    sports: [['FanGraphs', 'https://www.fangraphs.com/'], ['PFF', 'https://www.pff.com/'], ['Subvertadown', 'https://subvertadown.com/']],
+    world: [['AP News', 'https://apnews.com/']],
+  };
+
+  function quickLinks(tab) {
+    const links = QUICK_LINKS[tab];
+    if (!links) return '';
+    return `<nav class="quick" aria-label="Priority sites"><span class="sc">Your sites</span>${links.map(([n, u]) =>
+      `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)} →</a>`).join('')}</nav>`;
+  }
+
   function renderTab(tab, d) {
-    if (!d.lead && !(d.stories || []).length && !(d.openings || []).length) return emptyHtml();
-    let html = leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false);
+    if (!d.lead && !(d.stories || []).length && !(d.openings || []).length) return quickLinks(tab) + emptyHtml();
+    let html = quickLinks(tab) + leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false);
     if (tab === 'trade' && (d.openings || []).length) {
       html += `<section class="section" aria-label="New Openings">${openingsHtml(d.openings)}</section>`;
     }

@@ -182,7 +182,8 @@ def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
             "summary": summary or None, "source": source[:200],
             "source_domain": domain(src_href or link), "image": None if feed.get("google") else find_image(e),
             "tab": feed["tab"], "section": feed.get("section"), "reason": reason_for(feed, title),
-            "is_top": 1 if feed.get("top") else 0, "published_at": ts, "fetched_at": NOW,
+            "is_top": 1 if feed.get("top") else 0, "priority": 1 if feed.get("priority") else 0,
+            "published_at": ts, "fetched_at": NOW,
         })
     status = f"ok, {len(parsed.entries)} items, {len(out)} recent"
     if fox:
@@ -223,7 +224,7 @@ def fetch_espn(feed: dict) -> tuple[dict, list[dict], str]:
             "id": story_id(link), "url": link, "title": title, "title_key": title_key(title),
             "summary": clean_text(a.get("description") or "") or None, "source": "ESPN", "source_domain": domain(link),
             "image": img, "tab": feed["tab"], "section": None, "reason": feed.get("reason"),
-            "is_top": 0, "published_at": ts, "fetched_at": NOW,
+            "is_top": 0, "priority": 0, "published_at": ts, "fetched_at": NOW,
         })
     return feed, out, f"ok, {len(articles)} items, {len(out)} recent"
 
@@ -263,7 +264,7 @@ def finnhub_feeds(key: str, holdings: list[str]) -> tuple[dict, list[dict], str]
                 "summary": clean_text(it.get("summary") or "") or None, "source": source[:200],
                 "source_domain": domain(link), "image": it.get("image") or None, "tab": "markets", "section": None,
                 "reason": f"{sym} is one of your holdings." if sym else None,
-                "is_top": 0, "published_at": min(ts, NOW), "fetched_at": NOW,
+                "is_top": 0, "priority": 0, "published_at": min(ts, NOW), "fetched_at": NOW,
             })
     status = f"ok, {len(out)} recent" + (f"; problems: {', '.join(errors)}" if errors else "")
     return feed, out, status
@@ -307,7 +308,7 @@ def load_watchlists(db: D1 | None) -> dict:
 
 # ---------------------------------------------------------------- main
 COLUMNS = ["id", "url", "title", "title_key", "summary", "source", "source_domain", "image", "tab", "section",
-           "reason", "is_top", "published_at", "fetched_at"]
+           "reason", "is_top", "priority", "published_at", "fetched_at"]
 
 
 def main():
@@ -341,7 +342,10 @@ def main():
             if cur is None:
                 best[k] = s
                 continue
-            keep = s if (s["image"] and not cur["image"]) else cur
+            if s["priority"] != cur["priority"]:
+                keep = s if s["priority"] else cur
+            else:
+                keep = s if (s["image"] and not cur["image"]) else cur
             best[k] = {**keep, "is_top": max(s["is_top"], cur["is_top"]),
                        "summary": keep["summary"] or s["summary"] or cur["summary"]}
     seen_ids, stories = set(), []
@@ -364,6 +368,11 @@ def main():
         chunk = new[i:i + per]
         sql = f"INSERT OR IGNORE INTO stories ({','.join(COLUMNS)}) VALUES " + ",".join([placeholders] * len(chunk))
         db.query(sql, [s[c] for s in chunk for c in COLUMNS])
+    # A priority source may carry a story we already have from another outlet: mark it priority.
+    for s in stories:
+        if s["priority"] and s["id"] not in {n["id"] for n in new} and (s["title_key"] in known_titles or s["id"] in known_ids):
+            db.query("UPDATE stories SET priority = 1, reason = ? WHERE (id = ? OR title_key = ?) AND priority = 0",
+                     [s["reason"], s["id"], s["title_key"]])
     db.query("DELETE FROM stories WHERE published_at < ?", [NOW - KEEP_FOR])
     print(f"Wrote {len(new)} new stories to D1.")
     print(f"::notice title=Ingest::{len(new)} new stories added")

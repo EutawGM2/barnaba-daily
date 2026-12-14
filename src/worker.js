@@ -1,7 +1,13 @@
 // Barnaba Daily Worker: a small JSON API. Static files (the app) are served from public/.
 // Keep handlers light: the free plan allows 10 ms of CPU per request.
 
-const TABS = ['world', 'trade', 'sports', 'markets'];
+const TABS = ['world', 'trade', 'sports', 'markets', 'tech', 'film'];
+// Each of these tabs has a box for one special section.
+const BOXES = {
+  trade: { section: 'openings', title: 'New Openings · MD, DC, DE' },
+  tech: { section: 'ai', title: 'AI' },
+  film: { section: 'streaming', title: 'What’s Streaming' },
+};
 const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, published_at';
 const DAY = 86400;
 
@@ -60,11 +66,11 @@ async function route(request, env, url) {
   return json({ error: 'not_found' }, 404);
 }
 
-// Front Page: lead story, four secondary stories (one per desk), then short desk sections.
+// Front Page: lead story, four secondary stories (one per desk), then short desk sections with their boxes.
 async function frontPage(env) {
   const since = now() - 2 * DAY;
   const { results } = await env.DB.prepare(
-    `SELECT ${COLS} FROM stories WHERE published_at > ? ORDER BY published_at DESC LIMIT 400`
+    `SELECT ${COLS} FROM stories WHERE published_at > ? ORDER BY published_at DESC LIMIT 600`
   ).bind(since).all();
 
   const used = new Set();
@@ -86,17 +92,26 @@ async function frontPage(env) {
 
   const secondary = [];
   for (const t of ['trade', 'sports', 'markets', 'world']) {
-    const s = take((x) => x.tab === t && x.section !== 'openings', 1)[0];
+    const s = take((x) => x.tab === t && !x.section, 1)[0];
     if (s) secondary.push(s);
   }
   if (secondary.length % 2) used.delete(secondary.pop().id); // keep the two-column grid even
 
+  const section = (tab, title, n) => {
+    const box = BOXES[tab];
+    return {
+      tab, title,
+      stories: take((s) => s.tab === tab && !s.section, n),
+      box: box ? { title: box.title, stories: take((s) => s.tab === tab && s.section === box.section, 3) } : null,
+    };
+  };
   const sections = [
-    { tab: 'world', title: 'Nation & World', stories: take((s) => s.tab === 'world', 4) },
-    { tab: 'trade', title: 'The Trade', stories: take((s) => s.tab === 'trade' && s.section !== 'openings', 3),
-      openings: take((s) => s.section === 'openings', 3) },
-    { tab: 'sports', title: 'Sports Desk', stories: take((s) => s.tab === 'sports', 3) },
-    { tab: 'markets', title: 'Markets', stories: take((s) => s.tab === 'markets', 3) },
+    section('world', 'Nation & World', 4),
+    section('trade', 'The Trade', 3),
+    section('sports', 'Sports Desk', 3),
+    section('markets', 'Markets', 3),
+    section('tech', 'Tech', 3),
+    section('film', 'Film', 3),
   ];
 
   return { lead, secondary, sections, updated: latest(results) };
@@ -105,14 +120,15 @@ async function frontPage(env) {
 async function tabPage(env, tab) {
   const since = now() - 7 * DAY; // watchlist searches look back a week
   const { results } = await env.DB.prepare(
-    `SELECT ${COLS} FROM stories WHERE tab = ? AND published_at > ? ORDER BY published_at DESC LIMIT 80`
+    `SELECT ${COLS} FROM stories WHERE tab = ? AND published_at > ? ORDER BY published_at DESC LIMIT 100`
   ).bind(tab, since).all();
-  const main = priorityFirst(results.filter((s) => s.section !== 'openings'));
-  const openings = results.filter((s) => s.section === 'openings').slice(0, 12);
+  const main = priorityFirst(results.filter((s) => !s.section));
+  const b = BOXES[tab];
+  const box = b ? { title: b.title, stories: priorityFirst(results.filter((s) => s.section === b.section)).slice(0, 12) } : null;
   const leadIdx = Math.max(0, main.findIndex((s) => s.image));
   const lead = main.length ? main.splice(leadIdx, 1)[0] : null;
   const n = Math.min(4, main.length) & ~1; // even, for the two-column grid
-  return { lead, secondary: main.slice(0, n), stories: main.slice(n, 50), openings, updated: latest(results) };
+  return { lead, secondary: main.slice(0, n), stories: main.slice(n, 50), box, updated: latest(results) };
 }
 
 // Priority-source stories from the last 24 hours go first; everything else stays newest first.

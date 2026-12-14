@@ -136,9 +136,16 @@ def published(e) -> int:
 
 # ---------------------------------------------------------------- fetching
 def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
-    """Returns (feed, stories, status)."""
-    if feed.get("espn"):
-        return fetch_espn(feed)
+    """Returns (feed, stories, status). If a feed fails and has a fallback, the fallback is used."""
+    kind = fetch_espn if feed.get("espn") else fetch_hf_papers if feed.get("hf_papers") else fetch_rss
+    feed, stories, status = kind(feed)
+    if not status.startswith("ok") and feed.get("fallback"):
+        _, stories, fb_status = fetch_feed(feed["fallback"])
+        return feed, stories, f"{fb_status} (via Google News; the site said {status})"
+    return feed, stories, status
+
+
+def fetch_rss(feed: dict) -> tuple[dict, list[dict], str]:
     max_age = feed.get("max_age_days", 3) * 86400
     try:
         r = session.get(feed["url"], timeout=25)
@@ -203,9 +210,6 @@ def fetch_espn(feed: dict) -> tuple[dict, list[dict], str]:
     except Exception as ex:
         problem = f"error: {type(ex).__name__}"
     if problem:
-        if feed.get("fallback"):
-            _, stories, status = fetch_feed(feed["fallback"])
-            return feed, stories, f"{status} (via Google News; ESPN said {problem})"
         return feed, [], problem
     out = []
     for a in articles:
@@ -227,6 +231,38 @@ def fetch_espn(feed: dict) -> tuple[dict, list[dict], str]:
             "is_top": 0, "priority": 0, "published_at": ts, "fetched_at": NOW,
         })
     return feed, out, f"ok, {len(articles)} items, {len(out)} recent"
+
+
+def fetch_hf_papers(feed: dict) -> tuple[dict, list[dict], str]:
+    """Hugging Face Daily Papers, from its public JSON list."""
+    try:
+        r = session.get(feed["url"], timeout=25)
+        if r.status_code != 200:
+            return feed, [], f"HTTP {r.status_code}"
+        items = r.json() or []
+    except Exception as ex:
+        return feed, [], f"error: {type(ex).__name__}"
+    out = []
+    for it in items[:30]:
+        paper = it.get("paper") or {}
+        pid, title = paper.get("id"), clean_text(it.get("title") or paper.get("title") or "", 300)
+        if not pid or not title:
+            continue
+        try:
+            ts = min(int(datetime.fromisoformat((it.get("publishedAt") or "").replace("Z", "+00:00")).timestamp()), NOW)
+        except Exception:
+            ts = NOW
+        if NOW - ts > MAX_AGE:
+            continue
+        link = f"https://huggingface.co/papers/{pid}"
+        out.append({
+            "id": story_id(link), "url": link, "title": title, "title_key": title_key(title),
+            "summary": clean_text(paper.get("ai_summary") or paper.get("summary") or "") or None,
+            "source": "Hugging Face Papers", "source_domain": "huggingface.co", "image": it.get("thumbnail") or None,
+            "tab": feed["tab"], "section": feed.get("section"), "reason": feed.get("reason"),
+            "is_top": 0, "priority": 0, "published_at": ts, "fetched_at": NOW,
+        })
+    return feed, out, f"ok, {len(items)} items, {len(out)} recent"
 
 
 def reason_for(feed: dict, title: str) -> str | None:
@@ -344,6 +380,8 @@ def main():
                 continue
             if s["priority"] != cur["priority"]:
                 keep = s if s["priority"] else cur
+            elif bool(s["section"]) != bool(cur["section"]):
+                keep = s if s["section"] else cur  # e.g. a TechCrunch AI story belongs in the AI box
             else:
                 keep = s if (s["image"] and not cur["image"]) else cur
             best[k] = {**keep, "is_top": max(s["is_top"], cur["is_top"]),

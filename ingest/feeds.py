@@ -97,6 +97,45 @@ FEEDS = [
      "reason": "A Federal Reserve press release."},
 ]
 
+# ---------- Tech and Film ----------
+def site(name, url, tab, domain, section=None, **extra):
+    """An outlet's own feed, falling back to its stories on Google News if the feed fails."""
+    return {"name": name, "url": url, "tab": tab, "source": name, "section": section,
+            "fallback": gnews(f"site:{domain}", tab, f"{name} via Google News", source=name, section=section), **extra}
+
+
+FEEDS += [
+    site("TechCrunch", "https://techcrunch.com/feed/", "tech", "techcrunch.com"),
+    site("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "tech", "arstechnica.com"),
+    {"name": "Techmeme", "url": "https://www.techmeme.com/feed.xml", "tab": "tech", "source": "Techmeme",
+     "reason": "One of the day's biggest tech stories (Techmeme)."},
+    site("Engadget", "https://www.engadget.com/rss.xml", "tech", "engadget.com"),
+    site("9to5Mac", "https://9to5mac.com/feed/", "tech", "9to5mac.com"),
+    site("Tom's Hardware", "https://www.tomshardware.com/feeds/all", "tech", "tomshardware.com"),
+    site("VentureBeat", "https://venturebeat.com/feed/", "tech", "venturebeat.com"),
+    site("MacRumors", "https://feeds.macrumors.com/MacRumors-All", "tech", "macrumors.com"),
+    # AI box on the Tech tab
+    site("The Rundown AI", "https://www.therundown.ai/feed", "tech", "therundown.ai", section="ai"),
+    site("Ben's Bites", "https://www.bensbites.com/feed", "tech", "bensbites.com", section="ai"),
+    site("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/", "tech", "techcrunch.com", section="ai"),
+    {"name": "Hugging Face Papers", "url": "https://huggingface.co/api/daily_papers", "tab": "tech", "section": "ai",
+     "hf_papers": True, "reason": "Today's notable AI research (Hugging Face Daily Papers)."},
+
+    site("Deadline", "https://deadline.com/v/film/feed/", "film", "deadline.com"),
+    site("IndieWire", "https://www.indiewire.com/feed/", "film", "indiewire.com"),
+    site("The Film Stage", "https://thefilmstage.com/feed/", "film", "thefilmstage.com"),
+    site("Dark Horizons", "https://www.darkhorizons.com/feed/", "film", "darkhorizons.com"),
+    site("SlashFilm", "https://www.slashfilm.com/feed/", "film", "slashfilm.com"),
+    site("The Playlist", "https://theplaylist.net/feed/", "film", "theplaylist.net"),
+    site("FirstShowing", "https://www.firstshowing.net/feed/", "film", "firstshowing.net"),
+    site("RogerEbert.com", "https://www.rogerebert.com/feed", "film", "rogerebert.com"),
+    site("ScreenCrush", "https://screencrush.com/feed/", "film", "screencrush.com"),
+    gnews('"box office" weekend', "film", "Box office", reason="Box office results."),
+    # What's Streaming box on the Film tab
+    site("What's on Netflix", "https://www.whats-on-netflix.com/feed/", "film", "whats-on-netflix.com", section="streaming"),
+    site("Letterboxd Journal", "https://letterboxd.com/journal/rss/", "film", "letterboxd.com/journal", section="streaming"),
+]
+
 # Used when D1 can't be read (and seeded into D1 by migrations/0002).
 DEFAULT_WATCHLISTS = {
     "nfl": ["Baltimore Ravens"],

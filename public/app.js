@@ -2,8 +2,8 @@
 (() => {
   'use strict';
 
-  const TABS = ['front', 'world', 'trade', 'sports', 'markets'];
-  const TAB_NAMES = { front: 'Front Page', world: 'Nation & World', trade: 'The Trade', sports: 'Sports Desk', markets: 'Markets' };
+  const TABS = ['front', 'world', 'trade', 'sports', 'markets', 'tech', 'film'];
+  const TAB_NAMES = { front: 'Front Page', world: 'Nation & World', trade: 'The Trade', sports: 'Sports Desk', markets: 'Markets', tech: 'Tech', film: 'Film' };
   const view = document.getElementById('view');
   const tabsNav = document.getElementById('tabs');
   let current = null;
@@ -152,9 +152,9 @@
     </article>`;
   }
 
-  function openingsHtml(list) {
-    if (!list || !list.length) return '';
-    return `<div class="openings"><div class="sc">New Openings · MD, DC, DE</div>${list.map((s) => itemHtml(s)).join('')}</div>`;
+  function boxHtml(box) {
+    if (!box || !box.stories || !box.stories.length) return '';
+    return `<div class="openings"><div class="sc">${esc(box.title)}</div>${box.stories.map((s) => itemHtml(s)).join('')}</div>`;
   }
 
   function stamp(ts) {
@@ -167,11 +167,11 @@
     if (!d.lead && !(d.secondary || []).length) return emptyHtml();
     let html = leadHtml(d.lead, 'Nation & World') + gridHtml(d.secondary, true);
     for (const sec of d.sections || []) {
-      if (!sec.stories.length && !(sec.openings || []).length) continue;
+      if (!sec.stories.length && !(sec.box && sec.box.stories.length)) continue;
       html += `<section class="section" aria-label="${esc(sec.title)}">
         <h2 class="sc label">${esc(sec.title)} <a class="more" href="#${esc(sec.tab)}">More →</a></h2>
         ${sec.stories.map((s) => itemHtml(s)).join('')}
-        ${openingsHtml(sec.openings)}
+        ${boxHtml(sec.box)}
       </section>`;
     }
     return html + stamp(d.updated) + colophon;
@@ -180,6 +180,9 @@
   const QUICK_LINKS = {
     sports: [['FanGraphs', 'https://www.fangraphs.com/'], ['PFF', 'https://www.pff.com/'], ['Subvertadown', 'https://subvertadown.com/']],
     world: [['AP News', 'https://apnews.com/']],
+    tech: [['Techmeme', 'https://www.techmeme.com/'], ['HF Papers', 'https://huggingface.co/papers']],
+    film: [['Box Office Mojo', 'https://www.boxofficemojo.com/'], ['JustWatch', 'https://www.justwatch.com/us/movies/new'],
+      ['Reelgood', 'https://reelgood.com/'], ['Letterboxd', 'https://letterboxd.com/journal/']],
   };
 
   function quickLinks(tab) {
@@ -190,10 +193,10 @@
   }
 
   function renderTab(tab, d) {
-    if (!d.lead && !(d.stories || []).length && !(d.openings || []).length) return quickLinks(tab) + emptyHtml();
+    if (!d.lead && !(d.stories || []).length && !(d.box && d.box.stories.length)) return quickLinks(tab) + emptyHtml();
     let html = quickLinks(tab) + leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false);
-    if (tab === 'trade' && (d.openings || []).length) {
-      html += `<section class="section" aria-label="New Openings">${openingsHtml(d.openings)}</section>`;
+    if (d.box && d.box.stories.length) {
+      html += `<section class="section" aria-label="${esc(d.box.title)}">${boxHtml(d.box)}</section>`;
     }
     if ((d.stories || []).length) {
       html += `<section class="section" aria-label="More stories"><h2 class="sc label">More from ${esc(TAB_NAMES[tab])}</h2>

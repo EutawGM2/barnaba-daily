@@ -200,7 +200,7 @@ def main():
         body, used = ai_briefing(stories, watch)
         fallback, note = False, f"Written by {used}"
     except AIError as ex:
-        print(f"::warning title=AI briefing failed; using top headlines::{str(ex)[:900]}")
+        print(f"::warning title=AI briefing failed; using top headlines::{str(ex)[:900].replace(chr(10), ' ')}")
         body, used, fallback, note = fallback_briefing(stories), "none", True, f"AI unavailable: {str(ex)[:200]}"
 
     briefing = {

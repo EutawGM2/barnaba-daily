@@ -33,16 +33,24 @@ def generate_json(system: str, prompt: str) -> tuple[dict, str]:
     if e == "gemini":
         errors = []
         for model in GEMINI_MODELS:
-            for attempt in range(2):
+            for attempt in range(4):
                 try:
                     return _gemini(model, system, prompt), f"gemini:{model}"
                 except AIError as ex:
-                    errors.append(f"{model}: {ex}")
-                    if "404" in str(ex):  # model name not available: try the next one
+                    errors.append(f"{model} try {attempt + 1}: {ex}")
+                    print(f"  {errors[-1]}")
+                    if "HTTP 404" in str(ex) or "HTTP 400" in str(ex):  # model not available: try the next one
                         break
-                    time.sleep(15)
-        raise AIError("; ".join(errors))
+                    time.sleep(20 * (attempt + 1))  # busy or rate-limited: wait longer each time
+        raise AIError(" | ".join(errors))
     raise AIError(f"Unknown AI_ENGINE '{e}' (use gemini or claude)")
+
+
+def _short(r: requests.Response) -> str:
+    try:
+        return str(r.json().get("error", {}).get("message", ""))[:200].replace("\n", " ")
+    except ValueError:
+        return r.text[:200].replace("\n", " ")
 
 
 def _parse(text: str) -> dict:
@@ -69,7 +77,7 @@ def _gemini(model: str, system: str, prompt: str) -> dict:
         timeout=180,
     )
     if r.status_code != 200:
-        raise AIError(f"HTTP {r.status_code}: {r.text[:300]}")
+        raise AIError(f"HTTP {r.status_code}: {_short(r)}")
     try:
         parts = r.json()["candidates"][0]["content"]["parts"]
     except (KeyError, IndexError):

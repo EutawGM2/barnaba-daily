@@ -226,6 +226,29 @@ def line_items(kv: KV | None) -> list[dict]:
     return out[:4]
 
 
+def weather_line(kv: KV | None) -> str | None:
+    """One sentence of weather for the top of the briefing (from the Worker's live data)."""
+    if kv is None:
+        return None
+    try:
+        w = kv.get("live:weather") or {}
+    except Exception as ex:
+        print(f"Weather unavailable: {ex}")
+        return None
+    c, days = w.get("current") or {}, w.get("days") or []
+    if c.get("temp") is None or not days:
+        return None
+    d = days[0]
+    text = (f"{w.get('place')}: {c['temp']}° and {(c.get('text') or '').lower()} now; "
+            f"high {d.get('hi')}°, low {d.get('lo')}°")
+    if d.get("pop"):
+        text += f", {d['pop']}% chance of rain or snow"
+    text += "."
+    for a in (w.get("alerts") or [])[:2]:
+        text += f" {a.get('event')} in effect."
+    return text
+
+
 def main():
     kv = None if DRY else KV()
     if "--should-run" in sys.argv:
@@ -261,6 +284,7 @@ def main():
                 sec["items"] += line_moves
 
     briefing = {
+        "weather": weather_line(kv),
         "date": DATE,
         "dateline": TODAY.strftime("%A, %B %-d, %Y"),
         "edition": "6:00 AM Edition",

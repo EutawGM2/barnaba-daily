@@ -241,3 +241,24 @@ body.offline #view::before {
   content: 'Offline · showing stored copies'; display: block; text-align: center; font-size: 12px; letter-spacing: .06em;
   padding: 6px; margin-top: 8px; background: var(--slot); color: var(--muted);
 }
+
+/* Weather box (Front Page) */
+.weather { margin: 12px 0 4px; padding-bottom: 8px; border-bottom: 1px solid var(--hair); }
+.wx-head { display: flex; justify-content: space-between; align-items: baseline; }
+.wx-now { display: flex; align-items: center; gap: 14px; margin: 6px 0 8px; }
+.wx-temp { font: 900 44px/1 var(--display); white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+.wx-temp span { font-variant-numeric: lining-nums; }
+.wx-desc { font-size: 14px; line-height: 1.4; color: var(--muted); }
+.wx-desc b { color: var(--ink); font-weight: 600; }
+.wx-alert { color: var(--accent); font-weight: 600; font-size: 14px; margin: 2px 0 8px; }
+.wx-grid { display: flex; gap: 0; overflow-x: auto; scrollbar-width: none; text-align: center; font-variant-numeric: tabular-nums; }
+.wx-grid::-webkit-scrollbar { display: none; }
+.wx-cell { flex: 1 0 64px; padding: 0 4px; }
+.wx-days { border-top: 1px solid var(--hair); margin-top: 6px; padding-top: 6px; }
+.wx-head .more { font-size: 13px; color: var(--accent); }
+.wx-l { font-size: 11px; color: var(--muted); }
+.wx-g { font-size: 18px; line-height: 1.3; }
+.wx-m { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.wx-s { font-size: 11px; color: var(--muted); }
+.wx-results { margin-top: 8px; }
+.brief-wx { font-size: 15px; margin: 8px 0 0; }

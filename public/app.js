@@ -61,6 +61,7 @@
         ? await fetch(`/api/saved/${encodeURIComponent(id)}`, { method: 'DELETE' })
         : await fetch('/api/saved', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(s) });
       if (!res.ok) throw new Error(res.status);
+      if (wasSaved) dropReader(id); else prefetchReader(id);
     } catch {
       toast('Saved on this phone; will sync when back online');
       const q = store.get('bd-sync', []);
@@ -79,6 +80,7 @@
           ? await fetch(`/api/saved/${encodeURIComponent(job.id)}`, { method: 'DELETE' })
           : saved[job.id] && await fetch('/api/saved', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(saved[job.id]) });
         if (res && !res.ok) throw new Error(res.status);
+        if (job.op === 'add') prefetchReader(job.id); else dropReader(job.id);
       } catch { left.push(job); }
     }
     store.set('bd-sync', left);
@@ -172,6 +174,63 @@
     }
   }
 
+  // ---------- offline copies of saved stories ----------
+  // The service worker keeps each /api/reader/<id> answer, so saved stories open in airplane mode.
+  async function prefetchReader(id) {
+    try { await fetch(`/api/reader/${encodeURIComponent(id)}`); } catch { /* try again next time Saved opens */ }
+  }
+
+  async function dropReader(id) {
+    if ('caches' in window) {
+      try { (await caches.open('bd-reader')).delete(`/api/reader/${encodeURIComponent(id)}`); } catch { /* ignore */ }
+    }
+  }
+
+  async function fillMissingReaders() {
+    if (!('caches' in window) || !navigator.onLine) return;
+    const cache = await caches.open('bd-reader');
+    let n = 0;
+    for (const id of Object.keys(saved)) {
+      if (n >= 10) break;
+      if (!(await cache.match(`/api/reader/${encodeURIComponent(id)}`))) { n++; await prefetchReader(id); }
+    }
+  }
+
+  async function showReader(id) {
+    const s = saved[id] || stories.get(id) || {};
+    view.innerHTML = skeleton();
+    let d = null;
+    try {
+      const res = await fetch(`/api/reader/${encodeURIComponent(id)}`);
+      if (res.ok) d = await res.json();
+    } catch { /* offline and not copied yet */ }
+    if (current !== `read/${id}`) return;
+    const st = { ...s, ...(d || {}) };
+    if (!st.title) { view.innerHTML = '<div class="empty">That story isn’t in your Saved list.</div>'; return; }
+    remember({ ...st, id });
+    const r = (d && d.reader) || null;
+    let body;
+    if (r && r.status === 'ok') {
+      body = r.paragraphs.map((p) => `<p>${esc(p)}</p>`).join('');
+    } else {
+      const why = !d ? 'There’s no offline copy of this story yet. It’s made the next time you’re online.'
+        : r && r.status === 'paywalled' ? 'This outlet is behind a paywall, so Barnaba Daily doesn’t keep a copy. Open it with your subscription.'
+          : r && r.note === 'google' ? 'This story came through Google News, which doesn’t allow an offline copy.'
+            : 'This site didn’t allow an offline copy.';
+      body = `<p class="note">${esc(why)}</p>${st.summary ? `<p>${esc(st.summary)}</p>` : ''}`;
+    }
+    view.innerHTML = `<article class="reader">
+      <a class="back" href="#saved">← Saved</a>
+      ${st.source ? `<div class="sc label">${esc(st.source)}</div>` : ''}
+      <h2 class="reader-title">${esc(st.title)}</h2>
+      <div class="byline">${[st.published_at ? esc(ago(st.published_at)) : '', r && r.status === 'ok' ? '<span class="ok">Saved for offline reading</span>' : ''].filter(Boolean).join(' · ')}</div>
+      ${st.image && navigator.onLine ? `<img class="photo" src="${esc(safeUrl(st.image))}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
+      <div class="reader-body">${body}</div>
+      <p class="reader-link"><a href="${esc(safeUrl(st.url))}" target="_blank" rel="noopener" data-open="${esc(id)}">Open the original story ↗</a></p>
+    </article>` + colophon;
+    window.scrollTo(0, 0);
+  }
+
   // ---------- rendering ----------
   const ICON_SAVE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>';
   const ICON_SHARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8"/></svg>';
@@ -232,6 +291,15 @@
     return `<article class="item" data-source="${esc(s.source || '')}">
       <h3>${link(s, esc(s.title))}</h3>
       ${withSummary && s.summary ? `<p>${esc(s.summary)}</p>` : ''}
+      <div class="meta">${byline(s)}${actions(s)}</div>
+    </article>`;
+  }
+
+  function savedItemHtml(s) {
+    remember(s);
+    return `<article class="item" data-source="${esc(s.source || '')}">
+      <h3><a href="#read/${esc(encodeURIComponent(s.id))}">${esc(s.title)}</a></h3>
+      ${s.summary ? `<p>${esc(s.summary)}</p>` : ''}
       <div class="meta">${byline(s)}${actions(s)}</div>
     </article>`;
   }
@@ -309,7 +377,7 @@
       const boxes = sec.boxes || [];
       if (!sec.stories.length && !boxes.some((b) => b.stories.length)) continue;
       html += `<section class="section" aria-label="${esc(sec.title)}">
-        <h2 class="sc label">${esc(sec.title)} <a class="more" href="#${esc(sec.tab)}">More →</a></h2>
+        <h2 class="sc label">${esc(sec.title)}${TABS.includes(sec.tab) ? ` <a class="more" href="#${esc(sec.tab)}">More →</a>` : ''}</h2>
         ${sec.stories.map((s) => itemHtml(s)).join('')}
         ${boxes.map((b) => boxHtml(b)).join('')}
       </section>`;
@@ -459,7 +527,7 @@
     const paintSaved = () => {
       const list = Object.values(saved).sort((a, b) => (b.saved_at || 0) - (a.saved_at || 0));
       view.innerHTML = `<h2 class="page-title">Saved</h2>` + (list.length
-        ? `<section class="section" aria-label="Saved stories">${list.map((s) => itemHtml(s, true)).join('')}</section>`
+        ? `<p class="note">Tap a headline to read it here, even offline.</p><section class="section" aria-label="Saved stories">${list.map((s) => savedItemHtml(s)).join('')}</section>`
         : '<div class="empty">Nothing saved yet. Tap the bookmark on any story to keep it here.</div>');
     };
     paintSaved();
@@ -475,6 +543,7 @@
       saved = next;
       store.set('bd-saved', saved);
       if (current === 'saved') paintSaved();
+      fillMissingReaders();
     } catch { /* offline: local copy is fine */ }
   }
 
@@ -486,6 +555,7 @@
         <div class="seg" role="group" aria-label="Appearance">
           ${['system', 'light', 'dark'].map((t) => `<button data-theme-opt="${t}" aria-pressed="${t === theme}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
         </div></div>
+      <div id="alert-box" class="setting"><h3 class="sc">Line-move alerts</h3><p class="muted">Loading…</p></div>
       ${standalone ? '' : `<div class="setting"><h3 class="sc">Add to Home Screen</h3>
         <p>In Safari, tap the Share button, then “Add to Home Screen”. Barnaba Daily then opens full screen like an app.</p></div>`}
       <div class="setting"><h3 class="sc">Refresh stored copies</h3>
@@ -497,7 +567,7 @@
       <div id="learn-box" class="setting"><h3 class="sc">What the app has learned</h3><p class="muted">Loading…</p></div>
       <div id="mute-box" class="setting"><h3 class="sc">Hidden &amp; fewer</h3><p class="muted">Loading…</p></div>
       <div id="watch-box" class="setting"><h3 class="sc">Watchlists</h3><p class="muted">Loading…</p></div>
-      <div id="alert-box" class="setting"><h3 class="sc">Line-move alerts</h3><p class="muted">Loading…</p></div>
+
       <div class="colophon"><div class="pf">Barnaba Daily</div></div>`;
     loadLearning();
     loadWatchlists();
@@ -623,7 +693,7 @@
       One story in ten is a top story, whatever you tap. You've tapped <b>${d.taps30}</b> ${d.taps30 === 1 ? 'story' : 'stories'} in the last 30 days.</p>
       ${d.topics.length ? `<div class="chip-label">Topics you read most</div><div class="chips">${chips(d.topics)}</div>` : ''}
       ${d.outlets.length ? `<div class="chip-label">Outlets you read most</div><div class="chips">${chips(d.outlets)}</div>` : ''}
-      ${!d.topics.length && !d.outlets.length ? '<p class="muted">Nothing yet. Keep reading and the feed will start to follow your taps.</p>' : ''}
+      ${!d.topics.length && !d.outlets.length ? '<p class="muted" style="margin-top:8px">Nothing yet. Keep reading and the feed will start to follow your taps.</p>' : ''}
       <button class="btn" data-reset style="margin-top:10px">Start over (forget my taps)</button>`;
     mutes.innerHTML = `<h3 class="sc">Hidden &amp; fewer</h3>
       ${d.mutes.length ? `<p>Tap × to bring one back.</p><div class="chips">${d.mutes.map((m) =>
@@ -687,8 +757,8 @@
 
   function route() {
     closeSheet();
-    const name = (location.hash || '#front').slice(1);
-    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) ? name : 'front';
+    const name = decodeURIComponent((location.hash || '#front').slice(1));
+    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) ? name : 'front';
     const changed = next !== current;
     current = next;
     tabsNav.querySelectorAll('a').forEach((a) => {
@@ -696,7 +766,8 @@
       else a.removeAttribute('aria-current');
     });
     if (changed && window.scrollY > 200) window.scrollTo(0, document.querySelector('.tabs').offsetTop);
-    if (current === 'briefing') showBriefing();
+    if (current.startsWith('read/')) showReader(current.slice(5));
+    else if (current === 'briefing') showBriefing();
     else if (current === 'saved') showSaved();
     else if (current === 'settings') showSettings();
     else showFeed(current);
@@ -792,7 +863,10 @@
   });
 
   window.addEventListener('hashchange', route);
-  window.addEventListener('online', () => { flushSync(); flushEvents(); });
+  window.addEventListener('online', () => { flushSync(); flushEvents(); setOffline(); });
+  window.addEventListener('offline', setOffline);
+  function setOffline() { document.body.classList.toggle('offline', !navigator.onLine); }
+  setOffline();
   // Coming back to the app after a while: fetch fresh stories.
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
@@ -840,7 +914,8 @@
       if ('serviceWorker' in navigator) {
         for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
       }
-      if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+      // Keep the offline copies of saved stories (bd-reader); everything else is fetched fresh.
+      if ('caches' in window) for (const k of await caches.keys()) if (k !== 'bd-reader') await caches.delete(k);
       TABS.forEach((t) => localStorage.removeItem(`bd-feed-${t}`));
     } finally {
       location.replace('/?v=' + Date.now() + '#front');

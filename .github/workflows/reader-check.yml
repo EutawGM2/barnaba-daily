@@ -1,0 +1,55 @@
+name: Check offline copies
+
+# On a work branch: runs the app locally on GitHub, saves the newest story from several outlets, and reports
+# whether an offline copy could be made (nothing is saved to the real app).
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["src/reader.js", ".github/workflows/reader-check.yml"]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && pip install feedparser==6.0.11
+      - name: Start the app locally
+        run: |
+          export WRANGLER_SEND_METRICS=false
+          npx wrangler d1 migrations apply barnaba-daily --local
+          nohup npx wrangler dev --port 8787 > dev.log 2>&1 &
+          for i in $(seq 1 60); do curl -s localhost:8787/api/live >/dev/null && break; sleep 1; done
+      - name: Save the newest story from each outlet and read it back
+        run: |
+          python3 - <<'PY'
+          import json, feedparser, requests
+          feeds = {
+            "NPR": "https://feeds.npr.org/1001/rss.xml", "BBC": "https://feeds.bbci.co.uk/news/rss.xml",
+            "PBS": "https://www.pbs.org/newshour/feeds/rss/headlines", "Axios": "https://api.axios.com/feed/",
+            "Brewbound": "https://www.brewbound.com/feeds/PressReleasesRss", "TechCrunch": "https://techcrunch.com/feed/",
+            "Ars Technica": "https://feeds.arstechnica.com/arstechnica/index", "Deadline": "https://deadline.com/feed/",
+            "CNBC": "https://www.cnbc.com/id/100003114/device/rss/rss.html", "Baltimore Beatdown": "https://www.baltimorebeatdown.com/rss/index.xml",
+            "Good Beer Hunting": "http://goodbeerhunting.com/blog?format=rss", "VinePair": "https://vinepair.com/feed/",
+          }
+          lines = []
+          for i, (name, url) in enumerate(feeds.items()):
+              try:
+                  e = feedparser.parse(url).entries[0]
+                  sid = f"t{i}"
+                  requests.post("http://localhost:8787/api/saved", json={"id": sid, "url": e.link, "title": e.title, "source": name}, timeout=30)
+                  d = requests.get(f"http://localhost:8787/api/reader/{sid}", timeout=60).json()
+                  r = d.get("reader") or {}
+                  paras = r.get("paragraphs") or []
+                  first = (paras[0][:90] if paras else "").replace("%", "%25")
+                  lines.append(f"{name}: {r.get('status')} ({len(paras)} paragraphs) {first}")
+              except Exception as ex:
+                  lines.append(f"{name}: error {type(ex).__name__}")
+          print("\n".join(lines))
+          ok = sum(1 for l in lines if ": ok" in l)
+          print(f"::notice title=Offline copies ({ok} of {len(lines)} ok)::" + "%0A".join(lines))
+          PY

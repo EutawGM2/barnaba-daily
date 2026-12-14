@@ -1,0 +1,17 @@
+name: Probe feeds
+# Temporary: looks for RSS feeds on candidate sites. Removed after use.
+on:
+  push:
+    branches-ignore: [main]
+    paths: [".github/workflows/feed-probe.yml"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for u in https://blogs.fangraphs.com/feed/ https://www.fangraphs.com/feed/ https://www.pff.com/feed https://www.pff.com/news/feed https://www.pff.com/rss https://subvertadown.com/feed https://subvertadown.substack.com/feed https://subvertadown.com/rss https://apnews.com/index.rss https://apnews.com/hub/ap-top-news.rss; do
+            out=$(curl -sL -m 20 -A "BarnabaDailyBot/1.0" -o body -w "%{http_code} %{content_type}" "$u"); items=$(grep -o "<item\|<entry" body | wc -l)
+            echo "::notice title=$u::$out items=$items"
+          done
+          curl -sL -m 20 https://subvertadown.com | grep -oiE '<link[^>]+(rss|atom)[^>]*>|https?://[a-z0-9.-]*substack\.com[^" ]*' | sort -u | head -5 | sed 's/^/::notice title=subvertadown links::/'
+          curl -sL -m 20 https://www.pff.com | grep -oiE '<link[^>]+(rss|atom)[^>]*>' | head -3 | sed 's/^/::notice title=pff links::/'

@@ -38,6 +38,27 @@ jobs:
           sed -i "s/__D1_DATABASE_ID__/${ID}/" wrangler.toml
           echo "D1 database: $ID"
 
+      - name: Find or create the KV namespace
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/storage/kv/namespaces"
+          AUTH="Authorization: Bearer ${CLOUDFLARE_API_TOKEN}"
+          ID=$(curl -fsS -H "$AUTH" "${API}?per_page=100" | jq -r '.result[] | select(.title=="barnaba-daily-cache") | .id' | head -1)
+          if [ -z "$ID" ]; then
+            echo "Creating KV namespace barnaba-daily-cache"
+            ID=$(curl -fsS -X POST -H "$AUTH" -H "Content-Type: application/json" -d '{"title":"barnaba-daily-cache"}' "$API" | jq -r '.result.id')
+          fi
+          [ -n "$ID" ] && [ "$ID" != "null" ] || { echo "::error::Could not find or create the KV namespace. Check the token has Workers KV Storage Edit."; exit 1; }
+          sed -i "s/__KV_NAMESPACE_ID__/${ID}/" wrangler.toml
+          echo "KV namespace: $ID"
+
+      - name: Stamp the app version
+        run: |
+          V="$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          sed -i "s/__APP_VERSION__/${V}/" public/app.js
+          printf '{"version":"%s"}\n' "$V" > public/version.json
+          echo "App version: $V"
+
       - name: Update database tables
         run: npx wrangler d1 migrations apply barnaba-daily --remote
 

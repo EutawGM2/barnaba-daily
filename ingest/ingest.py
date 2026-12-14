@@ -25,9 +25,9 @@ import feedparser
 import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from cloudflare import D1  # noqa: E402
 from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, TEAMS, gnews  # noqa: E402
 
-DB_NAME = "barnaba-daily"
 MAX_AGE = 3 * 86400        # ignore stories older than this
 KEEP_FOR = 10 * 86400      # delete stories older than this (saved stories live in their own table)
 UA = "Mozilla/5.0 (compatible; BarnabaDailyBot/1.0; personal news reader)"
@@ -36,35 +36,6 @@ CHECK = "--check" in sys.argv
 
 session = requests.Session()
 session.headers["User-Agent"] = UA
-
-
-# ---------------------------------------------------------------- D1 over the Cloudflare API
-class D1:
-    def __init__(self):
-        self.account = os.environ["CLOUDFLARE_ACCOUNT_ID"].strip()
-        self.headers = {"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN'].strip()}"}
-        self.base = f"https://api.cloudflare.com/client/v4/accounts/{self.account}/d1/database"
-        self.id = os.environ.get("D1_DATABASE_ID") or self._find()
-
-    def _find(self) -> str:
-        r = requests.get(self.base, headers=self.headers, params={"name": DB_NAME}, timeout=30)
-        r.raise_for_status()
-        for db in r.json().get("result", []):
-            if db.get("name") == DB_NAME:
-                return db["uuid"]
-        sys.exit(f"D1 database '{DB_NAME}' not found. Run the Deploy workflow first; it creates the database.")
-
-    def query(self, sql: str, params: list | None = None) -> list[dict]:
-        for attempt in range(3):
-            r = requests.post(f"{self.base}/{self.id}/query", headers=self.headers,
-                              json={"sql": sql, "params": params or []}, timeout=60)
-            if r.status_code < 500:
-                break
-            time.sleep(2 * (attempt + 1))
-        data = r.json()
-        if not data.get("success"):
-            raise RuntimeError(f"D1 error: {data.get('errors')}")
-        return data["result"][0].get("results", [])
 
 
 # ---------------------------------------------------------------- helpers

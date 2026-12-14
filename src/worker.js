@@ -46,6 +46,14 @@ async function route(request, env, url) {
     return json(await tabPage(env, tab), 200, 60);
   }
 
+  if (path === '/api/briefing' && method === 'GET') {
+    const date = url.searchParams.get('date');
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return json({ error: 'bad_date' }, 400);
+    const briefing = await env.CACHE.get(date ? `briefing:${date}` : 'briefing:latest', 'json');
+    if (!briefing) return json({ error: 'no_briefing' }, 404);
+    return json(briefing, 200, 300);
+  }
+
   if (path === '/api/saved' && method === 'GET') {
     const { results } = await env.DB.prepare(
       'SELECT story_id AS id, url, title, summary, source, image, tab, published_at, saved_at FROM saves ORDER BY saved_at DESC LIMIT 200'

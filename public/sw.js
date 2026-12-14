@@ -1,5 +1,5 @@
 // Barnaba Daily service worker: keeps the app shell and the latest headlines for offline use.
-const SHELL = 'bd-shell-v6';
+const SHELL = 'bd-shell-v7';
 const API = 'bd-api';
 const FONTS = 'bd-fonts';
 const SHELL_FILES = ['/', '/app.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/apple-touch-icon.png'];
@@ -29,9 +29,10 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
+  if (url.pathname === '/version.json') return; // always straight from the network
 
   // Headlines: network first, fall back to the last copy.
-  if (url.pathname.startsWith('/api/feed') || url.pathname === '/api/saved') {
+  if (url.pathname.startsWith('/api/feed') || url.pathname === '/api/saved' || url.pathname === '/api/briefing') {
     e.respondWith(networkFirst(API, req));
     return;
   }

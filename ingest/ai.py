@@ -1,0 +1,94 @@
+"""AI engine adapter. Set AI_ENGINE to "gemini" (default, free tier) or "claude".
+
+Both engines take the same prompt and return parsed JSON, so switching needs no other change.
+  gemini: GEMINI_API_KEY, optional GEMINI_MODEL
+  claude: ANTHROPIC_API_KEY, optional CLAUDE_MODEL
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+
+import requests
+
+GEMINI_MODELS = [m for m in [os.environ.get("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash"] if m]
+CLAUDE_MODEL = os.environ.get("CLAUDE_MODEL") or "claude-sonnet-5-5"
+
+
+class AIError(Exception):
+    pass
+
+
+def engine() -> str:
+    return (os.environ.get("AI_ENGINE") or "gemini").strip().lower()
+
+
+def generate_json(system: str, prompt: str) -> tuple[dict, str]:
+    """Returns (parsed JSON, engine/model used). Raises AIError if every attempt fails."""
+    e = engine()
+    if e == "claude":
+        return _claude(system, prompt), f"claude:{CLAUDE_MODEL}"
+    if e == "gemini":
+        errors = []
+        for model in GEMINI_MODELS:
+            for attempt in range(2):
+                try:
+                    return _gemini(model, system, prompt), f"gemini:{model}"
+                except AIError as ex:
+                    errors.append(f"{model}: {ex}")
+                    if "404" in str(ex):  # model name not available: try the next one
+                        break
+                    time.sleep(15)
+        raise AIError("; ".join(errors))
+    raise AIError(f"Unknown AI_ENGINE '{e}' (use gemini or claude)")
+
+
+def _parse(text: str) -> dict:
+    text = text.strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as ex:
+        raise AIError(f"not valid JSON ({ex})") from None
+
+
+def _gemini(model: str, system: str, prompt: str) -> dict:
+    key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not key:
+        raise AIError("GEMINI_API_KEY is not set")
+    r = requests.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        headers={"x-goog-api-key": key, "Content-Type": "application/json"},
+        json={
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.3},
+        },
+        timeout=180,
+    )
+    if r.status_code != 200:
+        raise AIError(f"HTTP {r.status_code}: {r.text[:300]}")
+    try:
+        parts = r.json()["candidates"][0]["content"]["parts"]
+    except (KeyError, IndexError):
+        raise AIError(f"no answer: {r.text[:300]}") from None
+    return _parse("".join(p.get("text", "") for p in parts))
+
+
+def _claude(system: str, prompt: str) -> dict:
+    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if not key:
+        raise AIError("ANTHROPIC_API_KEY is not set")
+    r = requests.post(
+        "https://api.anthropic.com/v1/messages",
+        headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
+        json={"model": CLAUDE_MODEL, "max_tokens": 8000, "system": system,
+              "messages": [{"role": "user", "content": prompt + "\n\nReply with the JSON object only."}]},
+        timeout=300,
+    )
+    if r.status_code != 200:
+        raise AIError(f"HTTP {r.status_code}: {r.text[:300]}")
+    text = "".join(b.get("text", "") for b in r.json().get("content", []) if b.get("type") == "text")
+    return _parse(text)

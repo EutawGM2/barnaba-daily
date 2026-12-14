@@ -16,3 +16,8 @@ database_name = "barnaba-daily"
 # The deploy workflow fills this in (it finds or creates the database first).
 database_id = "__D1_DATABASE_ID__"
 migrations_dir = "migrations"
+
+[[kv_namespaces]]
+binding = "CACHE"
+# The deploy workflow fills this in (it finds or creates the namespace first).
+id = "__KV_NAMESPACE_ID__"

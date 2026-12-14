@@ -1,7 +1,7 @@
 // Barnaba Daily Worker: a small JSON API. Static files (the app) are served from public/.
 // Keep handlers light: the free plan allows 10 ms of CPU per request.
 
-const TABS = ['world', 'trade', 'sports', 'markets', 'tech', 'film'];
+const TABS = ['sports', 'film', 'tech', 'markets', 'trade', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
 const RESEARCH_LINKS = [
   ['IWSR', 'https://www.theiwsr.com/insight/'], ['NIQ', 'https://nielseniq.com/global/en/insights/'],
@@ -77,7 +77,7 @@ async function route(request, env, url) {
   return json({ error: 'not_found' }, 404);
 }
 
-// Front Page: lead story, four secondary stories (one per desk), then short desk sections with their boxes.
+// Front Page: a sports lead, four secondary stories (Film, Tech, Markets, Trade), then desk sections in tab order.
 async function frontPage(env) {
   const since = now() - 2 * DAY;
   const { results } = await env.DB.prepare(
@@ -95,14 +95,17 @@ async function frontPage(env) {
     return out;
   };
 
+  // The lead is a sports story (priority sources first), ideally recent and with a photo.
   const fresh = now() - 12 * 3600;
+  const main = (t) => (s) => s.tab === t && !s.section;
   const lead =
-    take((s) => s.tab === 'world' && s.is_top && s.image && s.published_at > fresh, 1, results)[0] ||
-    take((s) => s.tab === 'world' && s.image, 1, results)[0] ||
-    take((s) => s.tab === 'world', 1, results)[0] || null;
+    take((s) => main('sports')(s) && s.image && s.published_at > fresh, 1)[0] ||
+    take((s) => main('sports')(s) && s.published_at > fresh, 1)[0] ||
+    take(main('sports'), 1)[0] ||
+    take((s) => ['film', 'tech', 'markets'].includes(s.tab) && !s.section && s.image, 1)[0] || null;
 
   const secondary = [];
-  for (const t of ['trade', 'sports', 'markets', 'world']) {
+  for (const t of ['film', 'tech', 'markets', 'trade']) {
     const s = take((x) => x.tab === t && !x.section, 1)[0];
     if (s) secondary.push(s);
   }
@@ -113,13 +116,14 @@ async function frontPage(env) {
     stories: take((s) => s.tab === tab && !s.section, n),
     boxes: (BOXES[tab] || []).map((b) => ({ title: b.title, stories: take((s) => s.tab === tab && s.section === b.section, 3) })),
   });
+  // Desk order matches the tab bar; Nation & World sits at the bottom.
   const sections = [
-    section('world', 'Nation & World', 4),
-    section('trade', 'The Trade', 3),
-    section('sports', 'Sports Desk', 3),
-    section('markets', 'Markets', 3),
-    section('tech', 'Tech', 3),
+    section('sports', 'Sports Desk', 4),
     section('film', 'Film', 3),
+    section('tech', 'Tech', 3),
+    section('markets', 'Markets', 3),
+    section('trade', 'The Trade', 3),
+    section('world', 'Nation & World', 3),
   ];
 
   return { lead, secondary, sections, updated: latest(results) };

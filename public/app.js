@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const TABS = ['front', 'world', 'trade', 'sports', 'markets', 'tech', 'film'];
+  const TABS = ['front', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
   const TAB_NAMES = { front: 'Front Page', world: 'Nation & World', trade: 'The Trade', sports: 'Sports Desk', markets: 'Markets', tech: 'Tech', film: 'Film' };
   const view = document.getElementById('view');
   const tabsNav = document.getElementById('tabs');
@@ -169,7 +169,7 @@
 
   function renderFront(d) {
     if (!d.lead && !(d.secondary || []).length) return emptyHtml();
-    let html = leadHtml(d.lead, 'Nation & World') + gridHtml(d.secondary, true);
+    let html = leadHtml(d.lead, d.lead ? TAB_NAMES[d.lead.tab] : '') + gridHtml(d.secondary, true);
     for (const sec of d.sections || []) {
       const boxes = sec.boxes || [];
       if (!sec.stories.length && !boxes.some((b) => b.stories.length)) continue;

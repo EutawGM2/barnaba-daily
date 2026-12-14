@@ -19,6 +19,7 @@ def gnews(query, tab, name, days=2, **extra):
         "name": name,
         "url": f"https://news.google.com/rss/search?q={quote_plus(query + f' when:{days}d')}&{GN}",
         "max_age_days": max(days, 3),
+        "every_hours": 6 if days >= 7 else None,  # slow-moving searches: every 6 hours
         "tab": tab,
         "google": True,
         **extra,

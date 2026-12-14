@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import time
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -135,6 +136,26 @@ def published(e) -> int:
 
 
 # ---------------------------------------------------------------- fetching
+GOOGLE = threading.Semaphore(2)  # be gentle with Google News: two searches at a time
+
+
+def get(url: str) -> requests.Response:
+    if "news.google.com" not in url:
+        return session.get(url, timeout=25)
+    with GOOGLE:
+        r = session.get(url, timeout=25)
+        if r.status_code == 429:  # "slow down": wait, then try once more
+            time.sleep(20)
+            r = session.get(url, timeout=25)
+        time.sleep(0.5)
+        return r
+
+
+def due(feed: dict) -> bool:
+    """Slow-moving searches run every few hours instead of every half hour."""
+    every = feed.get("every_hours")
+    return CHECK or not every or time.gmtime(NOW).tm_hour % every == 0
+
 def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
     """Returns (feed, stories, status). If a feed fails and has a fallback, the fallback is used."""
     kind = fetch_espn if feed.get("espn") else fetch_hf_papers if feed.get("hf_papers") else fetch_rss
@@ -148,7 +169,7 @@ def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
 def fetch_rss(feed: dict) -> tuple[dict, list[dict], str]:
     max_age = feed.get("max_age_days", 3) * 86400
     try:
-        r = session.get(feed["url"], timeout=25)
+        r = get(feed["url"])
         if r.status_code != 200:
             return feed, [], f"HTTP {r.status_code}"
         parsed = feedparser.parse(r.content)
@@ -386,7 +407,7 @@ def main():
     watchlists = load_watchlists(db)
     if not watch_teams(watchlists) or "soccer" not in watchlists:
         watchlists = {**watchlists, "soccer": watchlists.get("soccer") or DEFAULT_WATCHLISTS["soccer"]}
-    feeds = FEEDS + watchlist_feeds(watchlists)
+    feeds = [f for f in FEEDS + watchlist_feeds(watchlists) if due(f)]
 
     with ThreadPoolExecutor(max_workers=12) as pool:
         results = list(pool.map(fetch_feed, feeds))

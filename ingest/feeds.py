@@ -19,6 +19,7 @@ def gnews(query, tab, name, days=2, **extra):
         "name": name,
         "url": f"https://news.google.com/rss/search?q={quote_plus(query + f' when:{days}d')}&{GN}",
         "max_age_days": max(days, 3),
+        "every_hours": 6 if days >= 7 else None,  # slow-moving searches: every 6 hours
         "tab": tab,
         "google": True,
         **extra,
@@ -28,6 +29,14 @@ def gnews(query, tab, name, days=2, **extra):
 # Chris's priority sources: shown first and marked "priority". The app only lists headlines and
 # links out; anything behind a login opens on the outlet's own site.
 PRIORITY_REASON = "One of your priority sources."
+
+# A story from a general local outlet counts as an opening only if it matches both of these.
+OPENING_WORDS = [
+    r"\b(opens?|opening|opened|now open|debuts?|coming soon|grand opening|new location|soft open)\b",
+    r"\b(restaurant|bar|brewery|brewpub|taproom|tavern|pub|cafe|café|bakery|pizzeria|eatery|kitchen|diner|"
+    r"distillery|winery|wine bar|cocktail|food hall|beer garden|lounge|bistro|deli|taqueria|steakhouse)\b",
+]
+
 
 def site(name, url, tab, domain, section=None, days=2, **extra):
     """An outlet's own feed, falling back to its stories on Google News if the feed fails."""
@@ -99,6 +108,15 @@ FEEDS = [
     # Watchlist suppliers, brands and distributors are added from D1 at run time (see ingest.py).
 
     # ---------- New Openings (shown inside The Trade) ----------
+    # Local food coverage, keeping only stories about a place opening.
+    *[{"name": n, "url": u, "tab": "trade", "section": "openings", "source": n, "require": OPENING_WORDS, "max_age_days": 7,
+       "reason": "A new opening near you."} for n, u in [
+        ("The Baltimore Banner", "https://www.thebanner.com/arc/outboundfeeds/rss/?outputType=xml"),
+        ("Baltimore Fishbowl", "https://baltimorefishbowl.com/feed/"),
+        ("Baltimore Magazine", "https://www.baltimoremagazine.com/feed/"),
+        ("Washingtonian", "https://www.washingtonian.com/feed/"),
+        ("Eater DC", "https://dc.eater.com/rss/index.xml"),
+    ]],
     gnews('(restaurant OR bar OR brewery OR taproom) (opening OR "now open" OR "opens") (Baltimore OR Annapolis)', "trade",
           "GN openings Baltimore/Annapolis", section="openings", reason="New openings near Baltimore and Annapolis."),
     gnews('(restaurant OR bar OR brewery OR taproom) (opening OR "now open" OR "opens") ("Washington DC" OR "D.C.")', "trade",
@@ -107,6 +125,20 @@ FEEDS = [
           "GN openings Delaware", section="openings", reason="New openings in Delaware."),
 
     # ---------- Sports Desk ----------
+    # Your teams, straight from team and fan sites (listed before Google News so their links win duplicates).
+    {"name": "BaltimoreRavens.com", "url": "https://www.baltimoreravens.com/rss/news", "tab": "sports",
+     "source": "BaltimoreRavens.com", "team": "Baltimore Ravens"},
+    {"name": "Baltimore Beatdown", "url": "https://www.baltimorebeatdown.com/rss/index.xml", "tab": "sports",
+     "source": "Baltimore Beatdown", "team": "Baltimore Ravens"},
+    {"name": "MLB.com Orioles", "url": "https://www.mlb.com/orioles/feeds/news/rss.xml", "tab": "sports",
+     "source": "MLB.com", "team": "Baltimore Orioles"},
+    {"name": "Camden Chat", "url": "https://www.camdenchat.com/rss/index.xml", "tab": "sports",
+     "source": "Camden Chat", "team": "Baltimore Orioles"},
+    # Stars and Stripes FC covers all US soccer; USMNT stories are picked out by name.
+    {"name": "Stars and Stripes FC", "url": "https://www.starsandstripesfc.com/rss/index.xml", "tab": "sports",
+     "source": "Stars and Stripes FC"},
+    {"name": "Baltimore Banner sports", "url": "https://www.thebanner.com/arc/outboundfeeds/rss/?outputType=xml",
+     "tab": "sports", "source": "The Baltimore Banner", "require": [r"Ravens|Orioles|O's"]},
     # ESPN's RSS feeds turn robots away; its public news API (same one the scoreboard uses) works.
     {"name": "ESPN NFL", "url": f"{ESPN}/football/nfl/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True,
      "fallback": gnews('site:espn.com NFL', "sports", 'ESPN NFL via Google News')},
@@ -132,7 +164,7 @@ FEEDS = [
 FEEDS += [
     site("TechCrunch", "https://techcrunch.com/feed/", "tech", "techcrunch.com"),
     site("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "tech", "arstechnica.com"),
-    {"name": "Techmeme", "url": "https://www.techmeme.com/feed.xml", "tab": "tech", "source": "Techmeme",
+    {"name": "Techmeme", "url": "https://www.techmeme.com/feed.xml", "tab": "tech", "source": "Techmeme", "strip_credit": True,
      "reason": "One of the day's biggest tech stories (Techmeme)."},
     site("Engadget", "https://www.engadget.com/rss.xml", "tech", "engadget.com"),
     site("9to5Mac", "https://9to5mac.com/feed/", "tech", "9to5mac.com"),
@@ -161,10 +193,22 @@ FEEDS += [
     site("Letterboxd Journal", "https://letterboxd.com/journal/rss/", "film", "letterboxd.com/journal", section="streaming"),
 ]
 
+# Watchlist teams: how to search for them and the words that mark a story as being about them.
+# A story counts if its headline or summary contains the team's name or one of these words.
+TEAMS = {
+    "Baltimore Ravens": {"short": "the Ravens", "query": '"Baltimore Ravens"', "words": ["Ravens"]},
+    "Baltimore Orioles": {"short": "the Orioles", "query": '"Baltimore Orioles"', "words": ["Orioles", "O's"]},
+    "USMNT": {"short": "the USMNT", "query": '"USMNT" OR "U.S. men\'s national team" OR "US men\'s national team"',
+              "words": ["USMNT", "U.S. men's national team", "US men's national team", "USA men's national team",
+                        "U.S. men's soccer", "US men's soccer"]},
+}
+
+
 # Used when D1 can't be read (and seeded into D1 by migrations/0002).
 DEFAULT_WATCHLISTS = {
     "nfl": ["Baltimore Ravens"],
     "mlb": ["Baltimore Orioles"],
+    "soccer": ["USMNT"],
     "holding": ["VOO", "VXUS", "VTI"],
     "supplier": ["Owl's Brew", "Social Hour Cocktails", "Oxbow", "Twelve Percent", "Calvert Beer", "Soul Mega",
                  "Good Time N/A", "Fat Orange Cat", "Notch", "Hudson North", "Zolo"],

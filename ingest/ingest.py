@@ -16,6 +16,7 @@ import os
 import re
 import sys
 import time
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -24,7 +25,7 @@ import feedparser
 import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, gnews  # noqa: E402
+from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, TEAMS, gnews  # noqa: E402
 
 DB_NAME = "barnaba-daily"
 MAX_AGE = 3 * 86400        # ignore stories older than this
@@ -135,6 +136,26 @@ def published(e) -> int:
 
 
 # ---------------------------------------------------------------- fetching
+GOOGLE = threading.Semaphore(2)  # be gentle with Google News: two searches at a time
+
+
+def get(url: str) -> requests.Response:
+    if "news.google.com" not in url:
+        return session.get(url, timeout=25)
+    with GOOGLE:
+        r = session.get(url, timeout=25)
+        if r.status_code == 429:  # "slow down": wait, then try once more
+            time.sleep(20)
+            r = session.get(url, timeout=25)
+        time.sleep(0.5)
+        return r
+
+
+def due(feed: dict) -> bool:
+    """Slow-moving searches run every few hours instead of every half hour."""
+    every = feed.get("every_hours")
+    return CHECK or not every or time.gmtime(NOW).tm_hour % every == 0
+
 def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
     """Returns (feed, stories, status). If a feed fails and has a fallback, the fallback is used."""
     kind = fetch_espn if feed.get("espn") else fetch_hf_papers if feed.get("hf_papers") else fetch_rss
@@ -148,7 +169,7 @@ def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
 def fetch_rss(feed: dict) -> tuple[dict, list[dict], str]:
     max_age = feed.get("max_age_days", 3) * 86400
     try:
-        r = session.get(feed["url"], timeout=25)
+        r = get(feed["url"])
         if r.status_code != 200:
             return feed, [], f"HTTP {r.status_code}"
         parsed = feedparser.parse(r.content)
@@ -181,6 +202,12 @@ def fetch_rss(feed: dict) -> tuple[dict, list[dict], str]:
             continue
         if feed.get("section") == "openings" and any(c in title.lower() for c in CHAINS):
             continue
+        if feed.get("require"):
+            text = f"{title} {clean_text(e.get('summary') or '')}"
+            if not all(re.search(rx, text, re.I) for rx in feed["require"]):
+                continue
+        if feed.get("strip_credit"):  # Techmeme adds "(Author / Outlet)" to headlines
+            title = re.sub(r"\s*\([^()]*/[^()]*\)\s*$", "", title)
         summary = "" if feed.get("google") else clean_text(e.get("summary") or "")
         if summary and title_key(summary).startswith(title_key(title)):
             summary = ""
@@ -190,6 +217,7 @@ def fetch_rss(feed: dict) -> tuple[dict, list[dict], str]:
             "source_domain": domain(src_href or link), "image": None if feed.get("google") else find_image(e),
             "tab": feed["tab"], "section": feed.get("section"), "reason": reason_for(feed, title),
             "is_top": 1 if feed.get("top") else 0, "priority": 1 if feed.get("priority") else 0,
+            "watch": feed.get("team"),
             "published_at": ts, "fetched_at": NOW,
         })
     status = f"ok, {len(parsed.entries)} items, {len(out)} recent"
@@ -309,11 +337,41 @@ def finnhub_feeds(key: str, holdings: list[str]) -> tuple[dict, list[dict], str]
     return feed, out, status
 
 
+def watch_teams(w: dict) -> list[str]:
+    return w.get("nfl", []) + w.get("mlb", []) + w.get("soccer", [])
+
+
+def team_info(team: str) -> dict:
+    nick = team.split()[-1]
+    return TEAMS.get(team) or {"short": f"the {nick}", "query": f'"{team}"', "words": [nick]}
+
+
+def watch_reason(team: str) -> str:
+    short = team_info(team)["short"]
+    verb = "is" if short.lower().startswith("the usmnt") else "are"
+    return f"{short[0].upper() + short[1:]} {verb} on your watchlist."
+
+
+def tag_teams(stories: list[dict], teams: list[str]) -> None:
+    """Mark stories about a watchlist team. A team's own search feed counts; otherwise the words must appear."""
+    patterns = {t: re.compile("|".join(r"(?<!\w)" + re.escape(x) + r"(?!\w)" for x in [t] + team_info(t)["words"]))
+                for t in teams}
+    for s in stories:
+        if s.get("watch"):
+            continue
+        text = f"{s['title']} {s['summary'] or ''}".replace("\u2019", "'")
+        hit = next((t for t, p in patterns.items() if p.search(text)), None)
+        if hit:
+            s["watch"] = hit
+            if not s["priority"]:
+                s["reason"] = watch_reason(hit)
+
+
 def watchlist_feeds(w: dict) -> list[dict]:
     feeds = []
-    for team in w.get("nfl", []) + w.get("mlb", []):
-        nick = team.split()[-1]
-        feeds.append(gnews(f'"{team}"', "sports", f"GN {team}", reason=f"The {nick} are on your watchlist."))
+    for team in watch_teams(w):
+        t = team_info(team)
+        feeds.append(gnews(t["query"], "sports", f"GN {team}", team=team, reason=watch_reason(team)))
     sup = w.get("supplier", [])
     for i in range(0, len(sup), 4):
         group = sup[i:i + 4]
@@ -347,17 +405,20 @@ def load_watchlists(db: D1 | None) -> dict:
 
 # ---------------------------------------------------------------- main
 COLUMNS = ["id", "url", "title", "title_key", "summary", "source", "source_domain", "image", "tab", "section",
-           "reason", "is_top", "priority", "published_at", "fetched_at"]
+           "reason", "is_top", "priority", "watch", "published_at", "fetched_at"]
 
 
 def main():
     db = None if CHECK else D1()
-    feeds = FEEDS + watchlist_feeds(load_watchlists(db))
+    watchlists = load_watchlists(db)
+    if not watch_teams(watchlists) or "soccer" not in watchlists:
+        watchlists = {**watchlists, "soccer": watchlists.get("soccer") or DEFAULT_WATCHLISTS["soccer"]}
+    feeds = [f for f in FEEDS + watchlist_feeds(watchlists) if due(f)]
 
     with ThreadPoolExecutor(max_workers=12) as pool:
         results = list(pool.map(fetch_feed, feeds))
     key = os.environ.get("FINNHUB_API_KEY", "").strip()
-    holdings = load_watchlists(db).get("holding", []) if not CHECK else DEFAULT_WATCHLISTS["holding"]
+    holdings = watchlists.get("holding", [])
     results.append(finnhub_feeds(key, holdings) if key else ({"name": "Finnhub"}, [], "skipped (no FINNHUB_API_KEY)"))
 
     # Report
@@ -387,14 +448,19 @@ def main():
                 keep = s if s["section"] else cur  # e.g. a TechCrunch AI story belongs in the AI box
             else:
                 keep = s if (s["image"] and not cur["image"]) else cur
-            best[k] = {**keep, "is_top": max(s["is_top"], cur["is_top"]),
+            best[k] = {**keep, "is_top": max(s["is_top"], cur["is_top"]), "watch": keep.get("watch") or s.get("watch") or cur.get("watch"),
                        "summary": keep["summary"] or s["summary"] or cur["summary"]}
     seen_ids, stories = set(), []
     for s in best.values():
         if s["id"] not in seen_ids:
             seen_ids.add(s["id"])
             stories.append(s)
-    print(f"{len(stories)} unique recent stories")
+    for s in stories:
+        s.setdefault("watch", None)
+    tag_teams(stories, watch_teams(watchlists))
+    by_team = {t: sum(1 for s in stories if s["watch"] == t) for t in watch_teams(watchlists)}
+    print(f"{len(stories)} unique recent stories; about your teams: {by_team}")
+    print(f"::notice title=Your teams::{', '.join(f'{t}: {n}' for t, n in by_team.items())}")
     if CHECK:
         return
 
@@ -409,11 +475,17 @@ def main():
         chunk = new[i:i + per]
         sql = f"INSERT OR IGNORE INTO stories ({','.join(COLUMNS)}) VALUES " + ",".join([placeholders] * len(chunk))
         db.query(sql, [s[c] for s in chunk for c in COLUMNS])
-    # A priority source may carry a story we already have from another outlet: mark it priority.
+    # A story we already have may now come from a priority source or turn out to be about a watchlist team.
+    new_ids = {n["id"] for n in new}
     for s in stories:
-        if s["priority"] and s["id"] not in {n["id"] for n in new} and (s["title_key"] in known_titles or s["id"] in known_ids):
+        if s["id"] in new_ids or not (s["title_key"] in known_titles or s["id"] in known_ids):
+            continue
+        if s["priority"]:
             db.query("UPDATE stories SET priority = 1, reason = ? WHERE (id = ? OR title_key = ?) AND priority = 0",
                      [s["reason"], s["id"], s["title_key"]])
+        if s["watch"]:
+            db.query("UPDATE stories SET watch = ? WHERE (id = ? OR title_key = ?) AND watch IS NULL",
+                     [s["watch"], s["id"], s["title_key"]])
     db.query("DELETE FROM stories WHERE published_at < ? AND (section IS NULL OR section != 'research')", [NOW - KEEP_FOR])
     db.query("DELETE FROM stories WHERE published_at < ? AND section = 'research'", [NOW - 60 * 86400])
     print(f"Wrote {len(new)} new stories to D1.")

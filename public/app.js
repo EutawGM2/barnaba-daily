@@ -281,6 +281,9 @@
       <div class="setting"><h3 class="sc">Refresh stored copies</h3>
         <p style="margin-bottom:10px">Clears the stories kept on this phone (your Saved list stays).</p>
         <button class="btn" data-clear>Clear stored stories</button></div>
+      <div class="setting"><h3 class="sc">App version</h3>
+        <p style="margin-bottom:10px">If a tab or a new feature isn't showing up, this reloads the newest version of the app.</p>
+        <button class="btn" data-update>Get the latest version</button></div>
       <div class="setting"><h3 class="sc">Coming soon</h3>
         <p>The 6 AM briefing, watchlists, muting outlets, “learn from my taps” and line-move alerts arrive in the next phases.</p></div>
       <div class="colophon"><div class="pf">Barnaba Daily</div><div>Phase 1 edition</div></div>`;
@@ -316,6 +319,7 @@
     if (sh) { e.preventDefault(); share(sh.dataset.share); return; }
     const th = e.target.closest('[data-theme-opt]');
     if (th) { applyTheme(th.dataset.themeOpt); showSettings(); return; }
+    if (e.target.closest('[data-update]')) { forceUpdate(); return; }
     if (e.target.closest('[data-clear]')) {
       TABS.forEach((t) => localStorage.removeItem(`bd-feed-${t}`));
       if ('caches' in window) caches.delete('bd-api');
@@ -372,6 +376,27 @@
   flushSync();
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+    // When a new version of the app takes over, reload once so it shows right away.
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded) { reloaded = true; location.reload(); }
+    });
+    window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update()).catch(() => {}));
+  }
+
+  // Settings button: throw away every saved copy of the app and load the latest.
+  async function forceUpdate() {
+    toast('Getting the latest version…');
+    try {
+      if ('serviceWorker' in navigator) {
+        for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+      }
+      if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+      TABS.forEach((t) => localStorage.removeItem(`bd-feed-${t}`));
+    } finally {
+      location.replace('/?v=' + Date.now() + '#front');
+    }
   }
 })();

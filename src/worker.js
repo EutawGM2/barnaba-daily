@@ -19,7 +19,7 @@ const BOXES = {
   film: [{ section: 'streaming', title: 'What’s Streaming' }],
 };
 const BOX_SECTIONS = Object.values(BOXES).flat().map((b) => b.section);
-const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, published_at';
+const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, watch, published_at';
 const DAY = 86400;
 
 export default {
@@ -95,10 +95,14 @@ async function frontPage(env) {
     return out;
   };
 
-  // The lead is a sports story (priority sources first), ideally recent and with a photo.
+  // The lead is a sports story: your teams (Ravens, Orioles, USMNT) first, ideally recent and with a photo.
   const fresh = now() - 12 * 3600;
+  const day = now() - DAY;
   const main = (t) => (s) => s.tab === t && !s.section;
+  const team = (s) => main('sports')(s) && s.watch && s.published_at > day;
   const lead =
+    take((s) => team(s) && s.image, 1)[0] ||
+    take(team, 1)[0] ||
     take((s) => main('sports')(s) && s.image && s.published_at > fresh, 1)[0] ||
     take((s) => main('sports')(s) && s.published_at > fresh, 1)[0] ||
     take(main('sports'), 1)[0] ||
@@ -143,17 +147,23 @@ async function tabPage(env, tab) {
   const results = mainRes.results;
   const main = priorityFirst(results);
   const boxes = defs.map((b, i) => ({ title: b.title, links: b.links || null, stories: priorityFirst(boxRes[i].results) }));
-  const leadIdx = Math.max(0, main.findIndex((s) => s.image));
+  // Lead: a story about your teams (with a photo if there is one), else the first story with a photo.
+  const day = now() - DAY;
+  const team = (s) => s.watch && s.published_at > day;
+  const pick = [(s) => team(s) && s.image, team, (s) => s.image].map((f) => main.findIndex(f)).find((i) => i >= 0);
+  const leadIdx = pick ?? 0;
   const lead = main.length ? main.splice(leadIdx, 1)[0] : null;
   const n = Math.min(4, main.length) & ~1; // even, for the two-column grid
   return { lead, secondary: main.slice(0, n), stories: main.slice(n, 50), boxes, updated: latest(results) };
 }
 
-// Priority-source stories from the last 24 hours go first; everything else stays newest first.
+// From the last 24 hours, stories about your teams go first, then priority sources; the rest stays newest first.
 function priorityFirst(rows) {
   const cutoff = now() - DAY;
-  const hot = (s) => s.priority && s.published_at > cutoff;
-  return [...rows.filter(hot), ...rows.filter((s) => !hot(s))];
+  const fresh = (s) => s.published_at > cutoff;
+  const teams = (s) => s.watch && fresh(s);
+  const pri = (s) => !teams(s) && s.priority && fresh(s);
+  return [...rows.filter(teams), ...rows.filter(pri), ...rows.filter((s) => !teams(s) && !pri(s))];
 }
 
 function latest(rows) {

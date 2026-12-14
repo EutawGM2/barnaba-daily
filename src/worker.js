@@ -2,6 +2,8 @@
 // Keep handlers light: the free plan allows 10 ms of CPU per request.
 import { ALERT_DEFAULTS, alertSettings, runCron, runPart } from './live.js';
 import { sendPush } from './push.js';
+import { makeReader } from './reader.js';
+import { handleEmail } from './newsletters.js';
 
 const TABS = ['sports', 'film', 'tech', 'markets', 'trade', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
@@ -41,11 +43,11 @@ const TAG_LABELS = {
 const tagLabel = (t) => TAG_LABELS[t] || t;
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     try {
-      return await route(request, env, url);
+      return await route(request, env, url, ctx);
     } catch (err) {
       console.error(err);
       return json({ error: 'server_error' }, 500);
@@ -55,12 +57,16 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(runCron(env, event.scheduledTime));
   },
+  // Newsletters forwarded by Cloudflare Email Routing (switched on later; see src/newsletters.js).
+  async email(message, env) {
+    await handleEmail(message, env);
+  },
 };
 
 const PUSH_HOSTS = /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
 const LIVE_PARTS = ['nfl', 'other', 'markets'];
 
-async function route(request, env, url) {
+async function route(request, env, url, ctx) {
   const path = url.pathname;
   const method = request.method;
 
@@ -217,7 +223,22 @@ async function route(request, env, url) {
       s.image && /^https?:\/\//.test(s.image) ? s.image.slice(0, 2000) : null,
       s.tab ? String(s.tab).slice(0, 20) : null, Number(s.published_at) || null, Math.floor(Date.now() / 1000)
     ).run();
+    // Make the offline copy in the background, so saving stays instant.
+    if (ctx) ctx.waitUntil(fillReader(env, String(s.id).slice(0, 64)).catch(() => {}));
     return json({ ok: true });
+  }
+
+  // A saved story's offline copy (made now if it isn't ready yet). Only saved stories have one.
+  const rd = path.match(/^\/api\/reader\/([\w-]{1,64})$/);
+  if (rd && method === 'GET') {
+    const row = await env.DB.prepare(
+      'SELECT story_id AS id, url, title, summary, source, image, tab, published_at, reader FROM saves WHERE story_id = ?'
+    ).bind(rd[1]).first();
+    if (!row) return json({ error: 'not_saved' }, 404);
+    let reader = row.reader ? JSON.parse(row.reader) : null;
+    if (!reader) reader = await fillReader(env, rd[1], row.url);
+    delete row.reader;
+    return json({ ...row, reader });
   }
 
   const del = path.match(/^\/api\/saved\/([\w-]{1,64})$/);
@@ -295,6 +316,9 @@ async function frontPage(env) {
     section('trade', 'The Trade', 3),
     section('world', 'Nation & World', 3, true),
   ];
+  // Newsletters (once the subscription slot is switched on): headlines that link out.
+  const letters = take((s) => s.tab === 'newsletters', 5);
+  if (letters.length) sections.push({ tab: 'newsletters', title: 'From Your Newsletters', stories: letters, boxes: [] });
 
   return { lead, secondary, sections, updated: latest(results) };
 }
@@ -406,6 +430,14 @@ function withTopSlots(list) {
 // ---------------------------------------------------------------- taps and mutes
 async function body(request) {
   try { return (await request.json()) || {}; } catch { return {}; }
+}
+
+async function fillReader(env, id, knownUrl) {
+  const url = knownUrl || (await env.DB.prepare('SELECT url FROM saves WHERE story_id = ?').bind(id).first())?.url;
+  if (!url) return null;
+  const reader = await makeReader(url);
+  await env.DB.prepare('UPDATE saves SET reader = ? WHERE story_id = ?').bind(JSON.stringify(reader), id).run();
+  return reader;
 }
 
 function pushSub(b) {

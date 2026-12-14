@@ -224,3 +224,20 @@ main.swipe-anim { transition: transform .18s ease, opacity .18s ease; }
 .field select { font: 15px var(--body); color: var(--ink); background: var(--paper); border: 1px solid var(--hair); min-height: 36px; padding: 0 6px; }
 .field input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--accent); }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+
+/* Phase 5: reading saved stories offline */
+.reader { padding-top: 12px; }
+.reader .back { display: inline-block; min-height: 44px; line-height: 44px; font-size: 15px; color: var(--accent); }
+.reader-title { font: 900 30px/1.15 var(--display); margin: 6px 0 8px; }
+.reader .byline { display: block; margin-bottom: 12px; }
+.reader .ok { color: var(--up); }
+.reader .photo { width: 100%; margin-bottom: 12px; }
+.reader-body p { font-size: 18px; line-height: 1.6; margin: 0 0 1em; }
+.reader-body p:first-child::first-letter { font: 900 3.1em/0.8 var(--display); float: left; margin: 0.08em 0.08em 0 0; }
+.reader-body p.note::first-letter, .reader-body p.note + p::first-letter { font: inherit; float: none; margin: 0; }
+.reader-link { border-top: 1px solid var(--hair); padding-top: 12px; font-size: 16px; }
+.reader-link a { color: var(--accent); }
+body.offline #view::before {
+  content: 'Offline · showing stored copies'; display: block; text-align: center; font-size: 12px; letter-spacing: .06em;
+  padding: 6px; margin-top: 8px; background: var(--slot); color: var(--muted);
+}

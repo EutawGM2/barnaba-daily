@@ -8,27 +8,24 @@ jobs:
   diagnose:
     runs-on: ubuntu-latest
     steps:
-      - run: |
+      - name: feeds
+        run: |
           for u in \
-            https://www.baltimorebeatdown.com/rss/current \
-            https://www.camdenchat.com/rss/current \
-            https://www.starsandstripesfc.com/rss/current \
-            https://www.mlb.com/orioles/feeds/news/rss.xml \
-            https://www.baltimoreravens.com/rss/news \
-            https://www.ussoccer.com/rss/news \
-            https://www.baltimoresun.com/sports/feed/ \
-            https://www.baltimoresun.com/feed/ \
-            https://dc.eater.com/rss/index.xml \
-            https://baltimorefishbowl.com/feed/ \
+            https://www.baltimorebeatdown.com/rss/index.xml \
+            https://www.camdenchat.com/rss/index.xml \
+            https://www.starsandstripesfc.com/rss/index.xml \
             https://www.baltimoremagazine.com/feed/ \
             https://www.washingtonian.com/feed/ \
             https://www.thebanner.com/arc/outboundfeeds/rss/?outputType=xml \
             https://www.delawareonline.com/rss/ \
-            https://www.wboc.com/feed/ ; do
+            https://www.wboc.com/feed/ \
+            https://www.ussoccer.com/rss ; do
             out=$(curl -sL -m 20 -A "BarnabaDailyBot/1.0" -o body -w "%{http_code}" "$u"); items=$(grep -o "<item\|<entry" body | wc -l)
             echo "::notice title=$u::$out items=$items"
           done
-          for q in '"Baltimore Ravens"' '"Baltimore Orioles"' 'USMNT' '"craft beer" distributor' '"Owl'"'"'s Brew" OR "Social Hour Cocktails"'; do
+      - name: gdelt
+        run: |
+          for q in '"Baltimore Ravens"' '"Baltimore Orioles"' 'USMNT' '"craft beer" distributor' '"Owl'"'"'s Brew" OR "Social Hour Cocktails"' '"restaurant" opening Baltimore'; do
             sleep 6
             enc=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]+' sourcelang:english'))" "$q")
             curl -s -m 30 "https://api.gdeltproject.org/api/v2/doc/doc?query=$enc&mode=artlist&format=json&maxrecords=20&timespan=2d&sort=datedesc" -o g.json -w "%{http_code}" > code

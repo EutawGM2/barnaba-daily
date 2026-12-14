@@ -398,7 +398,7 @@ def main():
     if CHECK:
         return
 
-    existing = db.query("SELECT id, title_key FROM stories WHERE published_at > ?", [NOW - 8 * 86400])
+    existing = db.query("SELECT id, title_key FROM stories WHERE published_at > ?", [NOW - 61 * 86400])
     known_ids = {r["id"] for r in existing}
     known_titles = {r["title_key"] for r in existing}
     new = [s for s in stories if s["id"] not in known_ids and s["title_key"] not in known_titles]
@@ -414,7 +414,8 @@ def main():
         if s["priority"] and s["id"] not in {n["id"] for n in new} and (s["title_key"] in known_titles or s["id"] in known_ids):
             db.query("UPDATE stories SET priority = 1, reason = ? WHERE (id = ? OR title_key = ?) AND priority = 0",
                      [s["reason"], s["id"], s["title_key"]])
-    db.query("DELETE FROM stories WHERE published_at < ?", [NOW - KEEP_FOR])
+    db.query("DELETE FROM stories WHERE published_at < ? AND (section IS NULL OR section != 'research')", [NOW - KEEP_FOR])
+    db.query("DELETE FROM stories WHERE published_at < ? AND section = 'research'", [NOW - 60 * 86400])
     print(f"Wrote {len(new)} new stories to D1.")
     print(f"::notice title=Ingest::{len(new)} new stories added")
 

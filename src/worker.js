@@ -2,12 +2,23 @@
 // Keep handlers light: the free plan allows 10 ms of CPU per request.
 
 const TABS = ['world', 'trade', 'sports', 'markets', 'tech', 'film'];
-// Each of these tabs has a box for one special section.
+// Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
+const RESEARCH_LINKS = [
+  ['IWSR', 'https://www.theiwsr.com/insight/'], ['NIQ', 'https://nielseniq.com/global/en/insights/'],
+  ['NBWA BPI', 'https://nbwa.org/resources/beer-purchasers-index/'],
+  ['BA stats', 'https://www.brewersassociation.org/statistics-and-data/national-beer-stats/'],
+  ['Circana', 'https://www.circana.com/'], ['CGA', 'https://cgastrategy.com/'], ['DISCUS', 'https://www.distilledspirits.org/'],
+  ['Beer Institute', 'https://www.beerinstitute.org/'], ['TTB', 'https://www.ttb.gov/'], ['Gallup', 'https://news.gallup.com/'],
+];
 const BOXES = {
-  trade: { section: 'openings', title: 'New Openings · MD, DC, DE' },
-  tech: { section: 'ai', title: 'AI' },
-  film: { section: 'streaming', title: 'What’s Streaming' },
+  trade: [
+    { section: 'openings', title: 'New Openings · MD, DC, DE' },
+    { section: 'research', title: 'Data & Research', days: 45, links: RESEARCH_LINKS },
+  ],
+  tech: [{ section: 'ai', title: 'AI' }],
+  film: [{ section: 'streaming', title: 'What’s Streaming' }],
 };
+const BOX_SECTIONS = Object.values(BOXES).flat().map((b) => b.section);
 const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, published_at';
 const DAY = 86400;
 
@@ -97,14 +108,11 @@ async function frontPage(env) {
   }
   if (secondary.length % 2) used.delete(secondary.pop().id); // keep the two-column grid even
 
-  const section = (tab, title, n) => {
-    const box = BOXES[tab];
-    return {
-      tab, title,
-      stories: take((s) => s.tab === tab && !s.section, n),
-      box: box ? { title: box.title, stories: take((s) => s.tab === tab && s.section === box.section, 3) } : null,
-    };
-  };
+  const section = (tab, title, n) => ({
+    tab, title,
+    stories: take((s) => s.tab === tab && !s.section, n),
+    boxes: (BOXES[tab] || []).map((b) => ({ title: b.title, stories: take((s) => s.tab === tab && s.section === b.section, 3) })),
+  });
   const sections = [
     section('world', 'Nation & World', 4),
     section('trade', 'The Trade', 3),
@@ -119,16 +127,22 @@ async function frontPage(env) {
 
 async function tabPage(env, tab) {
   const since = now() - 7 * DAY; // watchlist searches look back a week
-  const { results } = await env.DB.prepare(
-    `SELECT ${COLS} FROM stories WHERE tab = ? AND published_at > ? ORDER BY published_at DESC LIMIT 100`
-  ).bind(tab, since).all();
-  const main = priorityFirst(results.filter((s) => !s.section));
-  const b = BOXES[tab];
-  const box = b ? { title: b.title, stories: priorityFirst(results.filter((s) => s.section === b.section)).slice(0, 12) } : null;
+  const defs = BOXES[tab] || [];
+  const queries = [
+    env.DB.prepare(`SELECT ${COLS} FROM stories WHERE tab = ? AND section IS NULL AND published_at > ? ORDER BY published_at DESC LIMIT 100`)
+      .bind(tab, since),
+    ...defs.map((b) => env.DB.prepare(
+      `SELECT ${COLS} FROM stories WHERE tab = ? AND section = ? AND published_at > ? ORDER BY published_at DESC LIMIT 12`
+    ).bind(tab, b.section, now() - (b.days || 7) * DAY)),
+  ];
+  const [mainRes, ...boxRes] = await env.DB.batch(queries);
+  const results = mainRes.results;
+  const main = priorityFirst(results);
+  const boxes = defs.map((b, i) => ({ title: b.title, links: b.links || null, stories: priorityFirst(boxRes[i].results) }));
   const leadIdx = Math.max(0, main.findIndex((s) => s.image));
   const lead = main.length ? main.splice(leadIdx, 1)[0] : null;
   const n = Math.min(4, main.length) & ~1; // even, for the two-column grid
-  return { lead, secondary: main.slice(0, n), stories: main.slice(n, 50), box, updated: latest(results) };
+  return { lead, secondary: main.slice(0, n), stories: main.slice(n, 50), boxes, updated: latest(results) };
 }
 
 // Priority-source stories from the last 24 hours go first; everything else stays newest first.

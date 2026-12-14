@@ -51,7 +51,9 @@ jobs:
             jq -c '{errors, games: ((.games // []) | length), team: [(.games // [])[] | select(.team) | .name],
               upcoming: [(.games // [])[] | select(.state == "pre") | "\(.name) \(.detail) spread=\(.spread) open=\(.openSpread) total=\(.total) open=\(.openTotal)"][0:6],
               indexes: [(.indexes // [])[] | "\(.name) \(.price) \(.pct)"], futures: [(.futures // [])[] | .name],
-              holdings: [(.holdings // [])[] | "\(.name) \(.price)"]}' "$part.json" > s.txt || head -c 500 "$part.json" > s.txt
+              holdings: [(.holdings // [])[] | "\(.name) \(.price)"],
+              colors: [(.games // [])[] | "\(.away.abbr // .away.name) \(.away.color) / \(.home.abbr // .home.name) \(.home.color)"][0:4],
+              sparks: [((.indexes // []) + (.holdings // []))[] | "\(.name) points=\((.spark // []) | length) prev=\(.prev)"][0:6]}' "$part.json" > s.txt || head -c 500 "$part.json" > s.txt
             echo "::notice title=Live $part::$(cat s.txt | sed 's/%/%25/g')"
             echo "::notice title=Raw odds $part::$(jq -c '.raw | {details, spread, overUnder, pointSpread, total} | del(.. | .link?)' "$part.json" 2>/dev/null | head -c 1500 | sed 's/%/%25/g')"
           done

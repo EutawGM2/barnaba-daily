@@ -262,3 +262,84 @@ body.offline #view::before {
 .wx-s { font-size: 11px; color: var(--muted); }
 .wx-results { margin-top: 8px; }
 .brief-wx { font-size: 15px; margin: 8px 0 0; }
+
+/* ---------------------------------------------------------------- Color (desks, weather, ticker, teams) */
+:root {
+  --c-sports: #B4532A; --c-film: #7A3E8E; --c-tech: #1F6F8B; --c-markets: #2E7D4F; --c-trade: #A0671A;
+  --c-world: #24477A; --c-newsletters: #5C564C;
+  --sun: #D99A00; --moon: #5B5F9E; --cloud: #7D8696; --rain: #2F6FB3; --snow: #3E9CCF; --storm: #7A4CC2;
+  --t-freeze: #2F6FB3; --t-cold: #23808A; --t-mild: #3E8A3A; --t-warm: #C9731F; --t-hot: #C0392B;
+  --up-bg: rgba(31, 94, 58, .09); --down-bg: rgba(142, 27, 27, .08);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --c-sports: #E8946A; --c-film: #C99BD8; --c-tech: #7FC3DA; --c-markets: #7FC49A; --c-trade: #E2B567;
+    --c-world: #93B4E6; --c-newsletters: #A9A191;
+    --sun: #F5C451; --moon: #A9AEF0; --cloud: #A7AFBD; --rain: #7DB2EC; --snow: #9AD6F5; --storm: #B993F0;
+    --t-freeze: #7DB2EC; --t-cold: #6CC6CE; --t-mild: #8CCB7E; --t-warm: #F0A55B; --t-hot: #F08070;
+    --up-bg: rgba(127, 196, 154, .12); --down-bg: rgba(232, 144, 127, .12);
+  }
+}
+:root[data-theme="dark"] {
+  --c-sports: #E8946A; --c-film: #C99BD8; --c-tech: #7FC3DA; --c-markets: #7FC49A; --c-trade: #E2B567;
+  --c-world: #93B4E6; --c-newsletters: #A9A191;
+  --sun: #F5C451; --moon: #A9AEF0; --cloud: #A7AFBD; --rain: #7DB2EC; --snow: #9AD6F5; --storm: #B993F0;
+  --t-freeze: #7DB2EC; --t-cold: #6CC6CE; --t-mild: #8CCB7E; --t-warm: #F0A55B; --t-hot: #F08070;
+  --up-bg: rgba(127, 196, 154, .12); --down-bg: rgba(232, 144, 127, .12);
+}
+
+/* Each desk has its own ink: labels, the section rule, and its tab. The Front Page keeps the red accent. */
+.d-sports, .tabs a[data-tab="sports"] { --desk: var(--c-sports); }
+.d-film, .tabs a[data-tab="film"] { --desk: var(--c-film); }
+.d-tech, .tabs a[data-tab="tech"] { --desk: var(--c-tech); }
+.d-markets, .tabs a[data-tab="markets"] { --desk: var(--c-markets); }
+.d-trade, .tabs a[data-tab="trade"] { --desk: var(--c-trade); }
+.d-world, .tabs a[data-tab="world"] { --desk: var(--c-world); }
+.d-newsletters { --desk: var(--c-newsletters); }
+.label { color: var(--desk, var(--accent)); }
+.tabs a[aria-current="page"] { color: var(--desk, var(--accent)); border-bottom-color: var(--desk, var(--accent)); }
+.section[class*="d-"] > h2 { border-bottom: 2px solid var(--desk); }
+.brief-sec[class*="d-"] h3 { color: var(--desk); }
+.lead[class*="d-"] { border-bottom-color: var(--desk); }
+
+/* Weather: colored symbols, temperatures by warmth, a wash of color by conditions. */
+.weather { padding: 10px 12px; margin: 12px -12px 4px; border-bottom: 0; }
+.wx-sun { background: linear-gradient(135deg, rgba(245, 196, 81, .22), rgba(245, 196, 81, .04) 70%); }
+.wx-partly { background: linear-gradient(135deg, rgba(245, 196, 81, .16), rgba(125, 134, 150, .10) 75%); }
+.wx-moon { background: linear-gradient(135deg, rgba(91, 95, 158, .20), rgba(91, 95, 158, .04) 75%); }
+.wx-cloud, .wx-fog { background: linear-gradient(135deg, rgba(125, 134, 150, .20), rgba(125, 134, 150, .05) 75%); }
+.wx-rain { background: linear-gradient(135deg, rgba(47, 111, 179, .20), rgba(47, 111, 179, .04) 75%); }
+.wx-snow { background: linear-gradient(135deg, rgba(62, 156, 207, .20), rgba(255, 255, 255, .06) 75%); }
+.wx-storm { background: linear-gradient(135deg, rgba(122, 76, 194, .22), rgba(47, 111, 179, .06) 75%); }
+.g-sun { color: var(--sun); } .g-moon { color: var(--moon); } .g-partly { color: var(--sun); }
+.g-cloud, .g-fog { color: var(--cloud); } .g-rain { color: var(--rain); } .g-snow { color: var(--snow); } .g-storm { color: var(--storm); }
+.wx-temp .g { font-size: 40px; }
+.t-freeze { color: var(--t-freeze); } .t-cold { color: var(--t-cold); } .t-mild { color: var(--t-mild); }
+.t-warm { color: var(--t-warm); } .t-hot { color: var(--t-hot); }
+.wx-desc .t-freeze, .wx-desc .t-cold, .wx-desc .t-mild, .wx-desc .t-warm, .wx-desc .t-hot { font-weight: 600; }
+.wx-m .lo { opacity: .75; font-weight: 400; }
+.pop-t, .wx-s.pop { color: var(--rain); }
+.wx-s.pop { display: flex; flex-direction: column; align-items: center; }
+.wx-s.pop i { display: block; height: 3px; background: var(--rain); border-radius: 2px; margin-top: 2px; opacity: .7; }
+.wx-g { font-size: 20px; }
+.wx-alert { background: var(--down-bg); border-left: 3px solid var(--accent); padding: 5px 8px; }
+.wx-days { border-top-color: rgba(125, 134, 150, .35); }
+
+/* Ticker: green and red washes, a colored edge, and the day's chart line. */
+.cell.q { border-left: 0; margin-right: 6px; padding: 4px 8px 4px 10px; box-shadow: inset 3px 0 0 var(--hair); }
+.cell.q:first-child { padding-left: 10px; }
+.cell.q.up { background: var(--up-bg); box-shadow: inset 3px 0 0 var(--up); }
+.cell.q.down { background: var(--down-bg); box-shadow: inset 3px 0 0 var(--down); }
+.q-chg { font-weight: 600; }
+.spark { display: block; margin-top: 3px; overflow: visible; }
+.spark .sp-line { fill: none; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.spark.up .sp-line { stroke: var(--up); } .spark.down .sp-line { stroke: var(--down); }
+.spark .sp-fill { stroke: none; opacity: .14; }
+.spark.up .sp-fill { fill: var(--up); } .spark.down .sp-fill { fill: var(--down); }
+.spark .sp-prev { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; opacity: .6; }
+
+/* Scores: a stripe in each team's color. */
+.tm::before { content: ''; display: inline-block; width: 4px; height: 14px; margin-right: 6px; vertical-align: -1px;
+  background: var(--tc, var(--hair)); border-radius: 1px; box-shadow: 0 0 0 1px rgba(127, 127, 127, .25); }
+.cell.mine { background: linear-gradient(180deg, var(--slot), transparent); }
+.cell.live .c-top::before { content: '● '; color: var(--accent); }

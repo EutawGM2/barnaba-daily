@@ -1,0 +1,18 @@
+name: Probe license sources
+# Temporary: looks at liquor-license sources. Removed after use.
+on:
+  push:
+    branches-ignore: [main]
+    paths: [".github/workflows/probe.yml", ".github/probe/**"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install requests
+      - name: DC
+        run: python .github/probe/licenses.py https://abca.dc.gov/ https://abca.dc.gov/page/placarded-applications https://abca.dc.gov/page/abc-board-agendas "https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Business_Goods_and_Service_WebMercator/MapServer?f=json"
+      - name: Baltimore and Anne Arundel
+        run: python .github/probe/licenses.py https://llcb.baltimorecity.gov/ https://llcb.baltimorecity.gov/hearings https://www.aacounty.org/boards-and-commissions/board-of-license-commissioners https://www.aacounty.org/liquor-board
+      - name: Montgomery, Howard, Delaware
+        run: python .github/probe/licenses.py https://www.montgomerycountymd.gov/ABS/licensing/ https://www.howardcountymd.gov/liquor-board https://oabcc.delaware.gov/ https://oabcc.delaware.gov/licensing/

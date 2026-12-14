@@ -58,7 +58,7 @@ export async function runPart(env, part, { dryRun = false, debug = false } = {})
       await env.CACHE.put(`live:${part}`, JSON.stringify(save));
     }
   }
-  return { ...data, alerts };
+  return { ...data, ...(alerts ? { lineCheck: alerts } : {}) };
 }
 
 async function watchlists(env) {

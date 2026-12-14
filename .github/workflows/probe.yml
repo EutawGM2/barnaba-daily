@@ -10,9 +10,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: pip install requests
-      - name: DC
-        run: python .github/probe/licenses.py https://abca.dc.gov/ https://abca.dc.gov/page/placarded-applications https://abca.dc.gov/page/abc-board-agendas "https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Business_Goods_and_Service_WebMercator/MapServer?f=json"
-      - name: Baltimore and Anne Arundel
-        run: python .github/probe/licenses.py https://llcb.baltimorecity.gov/ https://llcb.baltimorecity.gov/hearings https://www.aacounty.org/boards-and-commissions/board-of-license-commissioners https://www.aacounty.org/liquor-board
-      - name: Montgomery, Howard, Delaware
-        run: python .github/probe/licenses.py https://www.montgomerycountymd.gov/ABS/licensing/ https://www.howardcountymd.gov/liquor-board https://oabcc.delaware.gov/ https://oabcc.delaware.gov/licensing/
+      - name: DC pages
+        run: python .github/probe/licenses.py https://abca.dc.gov/service/board-meeting-agendas https://abca.dc.gov/page/public-notices
+      - name: AA pages
+        run: python .github/probe/licenses.py https://www.aacounty.org/board-of-license-commissioners/hearing-documents https://www.aacounty.org/board-of-license-commissioners/hearing-calendar
+      - name: Howard and Montgomery
+        run: python .github/probe/licenses.py https://www.howardcountymd.gov/boards-commissions/board-license-commissioners https://www.montgomerycountymd.gov/ABS/ https://www.montgomerycountymd.gov/ABS/licensing.html
+      - name: raw bodies
+        run: python .github/probe/body.py https://oabcc.delaware.gov/ "https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Business_Goods_and_Service_WebMercator/MapServer?f=json"
+      - name: Baltimore city retry
+        run: |
+          curl -sS -m 25 -o /dev/null -w "%{http_code}\n" https://llcb.baltimorecity.gov/ 2>&1 | sed 's/^/::notice title=LLCB curl::/'
+          curl -sS -m 25 -o /dev/null -w "%{http_code}\n" https://www.baltimorecity.gov/ 2>&1 | sed 's/^/::notice title=BaltimoreCity curl::/'

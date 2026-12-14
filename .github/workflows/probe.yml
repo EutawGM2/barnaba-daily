@@ -10,15 +10,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: pip install requests
-      - name: DC pages
-        run: python .github/probe/licenses.py https://abca.dc.gov/service/board-meeting-agendas https://abca.dc.gov/page/public-notices
-      - name: AA pages
-        run: python .github/probe/licenses.py https://www.aacounty.org/board-of-license-commissioners/hearing-documents https://www.aacounty.org/board-of-license-commissioners/hearing-calendar
-      - name: Howard and Montgomery
-        run: python .github/probe/licenses.py https://www.howardcountymd.gov/boards-commissions/board-license-commissioners https://www.montgomerycountymd.gov/ABS/ https://www.montgomerycountymd.gov/ABS/licensing.html
-      - name: raw bodies
-        run: python .github/probe/body.py https://oabcc.delaware.gov/ "https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Business_Goods_and_Service_WebMercator/MapServer?f=json"
-      - name: Baltimore city retry
+      - name: DC
+        run: python .github/probe/docs.py https://abca.dc.gov/service/board-meeting-agendas https://abca.dc.gov/page/public-notices
+      - name: AA and Howard
+        run: python .github/probe/docs.py https://www.aacounty.org/board-of-license-commissioners/hearing-calendar https://cc.howardcountymd.gov/liquor-license/alcoholic-beverage-hearing-board-agendas-and-minutes https://apps.howardcountymd.gov/Olis/UpcomingHearings
+      - name: Delaware
         run: |
-          curl -sS -m 25 -o /dev/null -w "%{http_code}\n" https://llcb.baltimorecity.gov/ 2>&1 | sed 's/^/::notice title=LLCB curl::/'
-          curl -sS -m 25 -o /dev/null -w "%{http_code}\n" https://www.baltimorecity.gov/ 2>&1 | sed 's/^/::notice title=BaltimoreCity curl::/'
+          for u in https://oabcc.delaware.gov/feed/ "https://oabcc.delaware.gov/wp-json/wp/v2/pages?search=application&per_page=10&_fields=link,title" "https://oabcc.delaware.gov/wp-json/wp/v2/posts?per_page=10&_fields=link,title,date"; do
+            echo "::notice title=DE $u::$(curl -sL -m 25 -A BarnabaDailyBot/1.0 "$u" | tr '\n' ' ' | head -c 1500)"
+          done

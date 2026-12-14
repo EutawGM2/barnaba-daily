@@ -64,10 +64,14 @@ FEEDS = [
 
     # ---------- Sports Desk ----------
     # ESPN's RSS feeds turn robots away; its public news API (same one the scoreboard uses) works.
-    {"name": "ESPN NFL", "url": f"{ESPN}/football/nfl/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True},
-    {"name": "ESPN college football", "url": f"{ESPN}/football/college-football/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True},
-    {"name": "ESPN college basketball", "url": f"{ESPN}/basketball/mens-college-basketball/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True},
-    {"name": "ESPN MLB", "url": f"{ESPN}/baseball/mlb/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True},
+    {"name": "ESPN NFL", "url": f"{ESPN}/football/nfl/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True,
+     "fallback": gnews('site:espn.com NFL', "sports", 'ESPN NFL via Google News')},
+    {"name": "ESPN college football", "url": f"{ESPN}/football/college-football/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True,
+     "fallback": gnews('site:espn.com "college football"', "sports", 'ESPN college football via Google News')},
+    {"name": "ESPN college basketball", "url": f"{ESPN}/basketball/mens-college-basketball/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True,
+     "fallback": gnews('site:espn.com "college basketball"', "sports", 'ESPN college basketball via Google News')},
+    {"name": "ESPN MLB", "url": f"{ESPN}/baseball/mlb/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True,
+     "fallback": gnews('site:espn.com MLB', "sports", 'ESPN MLB via Google News')},
     {"name": "CBS Sports", "url": "https://www.cbssports.com/rss/headlines/", "tab": "sports", "source": "CBS Sports"},
     # Watchlist teams are added from D1 at run time.
 

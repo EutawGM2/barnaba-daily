@@ -191,13 +191,21 @@ def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
 
 
 def fetch_espn(feed: dict) -> tuple[dict, list[dict], str]:
+    """ESPN's public news API. If ESPN refuses, use ESPN stories found through Google News."""
+    problem, articles = None, []
     try:
         r = session.get(feed["url"], timeout=25)
         if r.status_code != 200:
-            return feed, [], f"HTTP {r.status_code}"
-        articles = r.json().get("articles") or []
+            problem = f"HTTP {r.status_code}"
+        else:
+            articles = r.json().get("articles") or []
     except Exception as ex:
-        return feed, [], f"error: {type(ex).__name__}"
+        problem = f"error: {type(ex).__name__}"
+    if problem:
+        if feed.get("fallback"):
+            _, stories, status = fetch_feed(feed["fallback"])
+            return feed, stories, f"{status} (via Google News; ESPN said {problem})"
+        return feed, [], problem
     out = []
     for a in articles:
         link = ((a.get("links") or {}).get("web") or {}).get("href") or ""

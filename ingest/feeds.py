@@ -10,12 +10,15 @@ Google News search feeds are built by gnews() below.
 from urllib.parse import quote_plus
 
 GN = "hl=en-US&gl=US&ceid=US:en"
+ESPN = "https://site.api.espn.com/apis/site/v2/sports"
 
 
-def gnews(query, tab, name, **extra):
+def gnews(query, tab, name, days=2, **extra):
+    """Google News search feed. Niche searches look back further (days=7)."""
     return {
         "name": name,
-        "url": f"https://news.google.com/rss/search?q={quote_plus(query + ' when:2d')}&{GN}",
+        "url": f"https://news.google.com/rss/search?q={quote_plus(query + f' when:{days}d')}&{GN}",
+        "max_age_days": max(days, 3),
         "tab": tab,
         "google": True,
         **extra,
@@ -40,12 +43,13 @@ FEEDS = [
     {"name": "Brewbound", "url": "https://www.brewbound.com/feeds/PressReleasesRss", "tab": "trade", "source": "Brewbound"},
     {"name": "BevNET", "url": "https://www.bevnet.com/feed", "tab": "trade", "source": "BevNET"},
     {"name": "Good Beer Hunting", "url": "http://goodbeerhunting.com/blog?format=rss", "tab": "trade", "source": "Good Beer Hunting"},
-    {"name": "Craft Brewing Business", "url": "https://www.craftbrewingbusiness.com/feed/", "tab": "trade", "source": "Craft Brewing Business"},
+    # Craft Brewing Business retired its RSS feed; read it through Google News.
+    gnews("site:craftbrewingbusiness.com", "trade", "Craft Brewing Business", days=7),
     {"name": "Brewers Association", "url": "https://www.brewersassociation.org/feed/", "tab": "trade", "source": "Brewers Association"},
     gnews('"craft beer" distribution OR distributor', "trade", "GN craft beer distribution", reason="Craft beer distribution news."),
     gnews('"RTD cocktails" OR "ready-to-drink cocktails" OR "canned cocktails"', "trade", "GN RTD cocktails", reason="RTD cocktail news."),
-    gnews('"non-alcoholic beer" OR "N/A beer" OR "NA beer"', "trade", "GN N/A beer", reason="Non-alcoholic beer news."),
-    gnews('TTB alcohol OR "Alcohol and Tobacco Tax and Trade Bureau"', "trade", "GN TTB", reason="TTB and federal alcohol rules."),
+    gnews('"non-alcoholic beer" OR "N/A beer" OR "NA beer"', "trade", "GN N/A beer", days=7, reason="Non-alcoholic beer news."),
+    gnews('TTB alcohol OR "Alcohol and Tobacco Tax and Trade Bureau"', "trade", "GN TTB", days=7, reason="TTB and federal alcohol rules."),
     gnews('(Maryland OR "District of Columbia" OR "Washington DC" OR Delaware) (alcohol OR liquor OR beer) (law OR bill OR regulation OR license)',
           "trade", "GN MD/DC/DE alcohol rules", reason="Alcohol rules in MD, DC and DE."),
     # Watchlist suppliers, brands and distributors are added from D1 at run time (see ingest.py).
@@ -59,17 +63,19 @@ FEEDS = [
           "GN openings Delaware", section="openings", reason="New openings in Delaware."),
 
     # ---------- Sports Desk ----------
-    {"name": "ESPN NFL", "url": "https://www.espn.com/espn/rss/nfl/news", "tab": "sports", "source": "ESPN"},
-    {"name": "ESPN college football", "url": "https://www.espn.com/espn/rss/ncf/news", "tab": "sports", "source": "ESPN"},
-    {"name": "ESPN college basketball", "url": "https://www.espn.com/espn/rss/ncb/news", "tab": "sports", "source": "ESPN"},
-    {"name": "ESPN MLB", "url": "https://www.espn.com/espn/rss/mlb/news", "tab": "sports", "source": "ESPN"},
+    # ESPN's RSS feeds turn robots away; its public news API (same one the scoreboard uses) works.
+    {"name": "ESPN NFL", "url": f"{ESPN}/football/nfl/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True},
+    {"name": "ESPN college football", "url": f"{ESPN}/football/college-football/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True},
+    {"name": "ESPN college basketball", "url": f"{ESPN}/basketball/mens-college-basketball/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True},
+    {"name": "ESPN MLB", "url": f"{ESPN}/baseball/mlb/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True},
     {"name": "CBS Sports", "url": "https://www.cbssports.com/rss/headlines/", "tab": "sports", "source": "CBS Sports"},
     # Watchlist teams are added from D1 at run time.
 
     # ---------- Markets ----------
     {"name": "CNBC", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114", "tab": "markets", "source": "CNBC"},
     {"name": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories", "tab": "markets", "source": "MarketWatch"},
-    {"name": "Yahoo Finance", "url": "https://finance.yahoo.com/news/rssindex", "tab": "markets", "source": "Yahoo Finance"},
+    # Yahoo Finance retired its RSS feed; read it through Google News.
+    gnews("site:finance.yahoo.com", "markets", "Yahoo Finance"),
     {"name": "Federal Reserve", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "tab": "markets", "source": "Federal Reserve",
      "reason": "A Federal Reserve press release."},
 ]

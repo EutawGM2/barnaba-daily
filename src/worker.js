@@ -102,7 +102,7 @@ async function frontPage(env) {
 }
 
 async function tabPage(env, tab) {
-  const since = now() - 3 * DAY;
+  const since = now() - 7 * DAY; // watchlist searches look back a week
   const { results } = await env.DB.prepare(
     `SELECT ${COLS} FROM stories WHERE tab = ? AND published_at > ? ORDER BY published_at DESC LIMIT 80`
   ).bind(tab, since).all();

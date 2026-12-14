@@ -17,7 +17,7 @@ import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import feedparser
@@ -137,6 +137,9 @@ def published(e) -> int:
 # ---------------------------------------------------------------- fetching
 def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
     """Returns (feed, stories, status)."""
+    if feed.get("espn"):
+        return fetch_espn(feed)
+    max_age = feed.get("max_age_days", 3) * 86400
     try:
         r = session.get(feed["url"], timeout=25)
         if r.status_code != 200:
@@ -145,6 +148,8 @@ def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
     except Exception as ex:  # network errors, timeouts
         return feed, [], f"error: {type(ex).__name__}"
     if not parsed.entries:
+        if feed.get("google") and not parsed.bozo:
+            return feed, [], "ok, 0 items (no news matched)"
         return feed, [], "no items" + (" (not a valid feed)" if parsed.bozo else "")
 
     out, fox = [], 0
@@ -165,7 +170,7 @@ def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
             fox += 1
             continue
         ts = published(e)
-        if NOW - ts > MAX_AGE:
+        if NOW - ts > max_age:
             continue
         if feed.get("section") == "openings" and any(c in title.lower() for c in CHAINS):
             continue
@@ -183,6 +188,36 @@ def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
     if fox:
         status += f", {fox} Fox News removed"
     return feed, out, status
+
+
+def fetch_espn(feed: dict) -> tuple[dict, list[dict], str]:
+    try:
+        r = session.get(feed["url"], timeout=25)
+        if r.status_code != 200:
+            return feed, [], f"HTTP {r.status_code}"
+        articles = r.json().get("articles") or []
+    except Exception as ex:
+        return feed, [], f"error: {type(ex).__name__}"
+    out = []
+    for a in articles:
+        link = ((a.get("links") or {}).get("web") or {}).get("href") or ""
+        title = clean_text(a.get("headline") or "", 300)
+        if not link.startswith("http") or not title:
+            continue
+        try:
+            ts = min(int(datetime.fromisoformat(a["published"].replace("Z", "+00:00")).timestamp()), NOW)
+        except Exception:
+            ts = NOW
+        if NOW - ts > MAX_AGE:
+            continue
+        img = next((i.get("url") for i in a.get("images") or [] if i.get("url")), None)
+        out.append({
+            "id": story_id(link), "url": link, "title": title, "title_key": title_key(title),
+            "summary": clean_text(a.get("description") or "") or None, "source": "ESPN", "source_domain": domain(link),
+            "image": img, "tab": feed["tab"], "section": None, "reason": feed.get("reason"),
+            "is_top": 0, "published_at": ts, "fetched_at": NOW,
+        })
+    return feed, out, f"ok, {len(articles)} items, {len(out)} recent"
 
 
 def reason_for(feed: dict, title: str) -> str | None:
@@ -235,12 +270,12 @@ def watchlist_feeds(w: dict) -> list[dict]:
     for i in range(0, len(sup), 4):
         group = sup[i:i + 4]
         q = "(" + " OR ".join(f'"{n}"' for n in group) + ") (beer OR brewing OR brewery OR cocktail OR beverage OR spirits OR seltzer)"
-        feeds.append(gnews(q, "trade", f"GN suppliers {i // 4 + 1}", watch_names=group,
+        feeds.append(gnews(q, "trade", f"GN suppliers {i // 4 + 1}", days=7, watch_names=group,
                            reason="A supplier or brand on your watchlist."))
     dist = w.get("distributor", [])
     if dist:
         q = "(" + " OR ".join(f'"{n}"' for n in dist) + ") (beer OR beverage OR distributor OR distribution)"
-        feeds.append(gnews(q, "trade", "GN distributors", watch_names=dist, reason="A distributor on your watchlist."))
+        feeds.append(gnews(q, "trade", "GN distributors", days=7, watch_names=dist, reason="A distributor on your watchlist."))
     hold = w.get("holding", [])
     if hold:
         feeds.append(gnews("Vanguard (" + " OR ".join(hold) + ") ETF", "markets", "GN holdings", watch_names=hold,
@@ -310,7 +345,7 @@ def main():
     if CHECK:
         return
 
-    existing = db.query("SELECT id, title_key FROM stories WHERE published_at > ?", [NOW - MAX_AGE - 86400])
+    existing = db.query("SELECT id, title_key FROM stories WHERE published_at > ?", [NOW - 8 * 86400])
     known_ids = {r["id"] for r in existing}
     known_titles = {r["title_key"] for r in existing}
     new = [s for s in stories if s["id"] not in known_ids and s["title_key"] not in known_titles]

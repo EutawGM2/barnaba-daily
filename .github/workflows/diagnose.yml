@@ -1,0 +1,18 @@
+name: Diagnose live app
+# Temporary: checks the live app's Tech and Film data. Removed after use.
+on:
+  push:
+    branches-ignore: [main]
+    paths: [".github/workflows/diagnose.yml"]
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          B=https://barnaba-daily.nfl-betting-hq.workers.dev
+          for t in tech film sports; do
+            out=$(curl -s -w ' HTTP%{http_code}' "$B/api/feed?tab=$t")
+            echo "::notice title=$t::$(echo "$out" | python3 -c "import sys,json; raw=sys.stdin.read(); body,code=raw.rsplit(' ',1); d=json.loads(body); print(code, 'lead:', (d.get('lead') or {}).get('title'), '| stories:', len(d.get('stories') or []), '| boxes:', [(b['title'], len(b['stories'])) for b in d.get('boxes') or []])" 2>&1 | tr '\n' ' ')"
+          done
+          echo "::notice title=app.js tabs::$(curl -s $B/app.js | grep -o "const TABS = \[[^]]*\]")"
+          echo "::notice title=sw version::$(curl -s $B/sw.js | grep -o "bd-shell-v[0-9]*")"

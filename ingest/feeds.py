@@ -109,7 +109,7 @@ FEEDS = [
 
     # ---------- New Openings (shown inside The Trade) ----------
     # Local food coverage, keeping only stories about a place opening.
-    *[{"name": n, "url": u, "tab": "trade", "section": "openings", "source": n, "require": OPENING_WORDS,
+    *[{"name": n, "url": u, "tab": "trade", "section": "openings", "source": n, "require": OPENING_WORDS, "max_age_days": 7,
        "reason": "A new opening near you."} for n, u in [
         ("The Baltimore Banner", "https://www.thebanner.com/arc/outboundfeeds/rss/?outputType=xml"),
         ("Baltimore Fishbowl", "https://baltimorefishbowl.com/feed/"),

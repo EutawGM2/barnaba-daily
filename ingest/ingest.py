@@ -243,17 +243,20 @@ def fetch_hf_papers(feed: dict) -> tuple[dict, list[dict], str]:
     except Exception as ex:
         return feed, [], f"error: {type(ex).__name__}"
     out = []
-    for it in items[:30]:
+    # The list is today's papers; the dates on it are the papers' own, often days older. Top-voted first.
+    items = sorted(items, key=lambda it: -((it.get("paper") or {}).get("upvotes") or 0))
+    for it in items[:10]:
         paper = it.get("paper") or {}
         pid, title = paper.get("id"), clean_text(it.get("title") or paper.get("title") or "", 300)
         if not pid or not title:
             continue
         try:
-            ts = min(int(datetime.fromisoformat((it.get("publishedAt") or "").replace("Z", "+00:00")).timestamp()), NOW)
+            when = paper.get("submittedOnDailyAt") or ""
+            ts = min(int(datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp()), NOW)
         except Exception:
             ts = NOW
         if NOW - ts > MAX_AGE:
-            continue
+            ts = NOW
         link = f"https://huggingface.co/papers/{pid}"
         out.append({
             "id": story_id(link), "url": link, "title": title, "title_key": title_key(title),

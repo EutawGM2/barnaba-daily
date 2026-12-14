@@ -58,7 +58,8 @@ FEEDS = [
     {"name": "Good Beer Hunting", "url": "http://goodbeerhunting.com/blog?format=rss", "tab": "trade", "source": "Good Beer Hunting"},
     # Craft Brewing Business retired its RSS feed; read it through Google News.
     gnews("site:craftbrewingbusiness.com", "trade", "Craft Brewing Business", days=7),
-    {"name": "Brewers Association", "url": "https://www.brewersassociation.org/feed/", "tab": "trade", "source": "Brewers Association"},
+    {"name": "Brewers Association", "url": "https://www.brewersassociation.org/feed/", "tab": "trade", "source": "Brewers Association",
+     "fallback": gnews("site:brewersassociation.org", "trade", "Brewers Association via Google News", days=7)},
     gnews('"craft beer" distribution OR distributor', "trade", "GN craft beer distribution", reason="Craft beer distribution news."),
     gnews('"RTD cocktails" OR "ready-to-drink cocktails" OR "canned cocktails"', "trade", "GN RTD cocktails", reason="RTD cocktail news."),
     gnews('"non-alcoholic beer" OR "N/A beer" OR "NA beer"', "trade", "GN N/A beer", days=7, reason="Non-alcoholic beer news."),
@@ -115,8 +116,8 @@ FEEDS += [
     site("VentureBeat", "https://venturebeat.com/feed/", "tech", "venturebeat.com"),
     site("MacRumors", "https://feeds.macrumors.com/MacRumors-All", "tech", "macrumors.com"),
     # AI box on the Tech tab
-    site("The Rundown AI", "https://www.therundown.ai/feed", "tech", "therundown.ai", section="ai"),
-    site("Ben's Bites", "https://www.bensbites.com/feed", "tech", "bensbites.com", section="ai"),
+    site("The Rundown AI", "https://www.therundown.ai/feed", "tech", "therundown.ai", section="ai", max_age_days=7),
+    site("Ben's Bites", "https://www.bensbites.com/feed", "tech", "bensbites.com", section="ai", max_age_days=7),
     site("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/", "tech", "techcrunch.com", section="ai"),
     {"name": "Hugging Face Papers", "url": "https://huggingface.co/api/daily_papers", "tab": "tech", "section": "ai",
      "hf_papers": True, "reason": "Today's notable AI research (Hugging Face Daily Papers)."},

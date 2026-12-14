@@ -161,10 +161,22 @@ FEEDS += [
     site("Letterboxd Journal", "https://letterboxd.com/journal/rss/", "film", "letterboxd.com/journal", section="streaming"),
 ]
 
+# Watchlist teams: how to search for them and the words that mark a story as being about them.
+# A story counts if its headline or summary contains the team's name or one of these words.
+TEAMS = {
+    "Baltimore Ravens": {"short": "the Ravens", "query": '"Baltimore Ravens"', "words": ["Ravens"]},
+    "Baltimore Orioles": {"short": "the Orioles", "query": '"Baltimore Orioles"', "words": ["Orioles", "O's"]},
+    "USMNT": {"short": "the USMNT", "query": '"USMNT" OR "U.S. men\'s national team" OR "US men\'s national team"',
+              "words": ["USMNT", "U.S. men's national team", "US men's national team", "USA men's national team",
+                        "U.S. men's soccer", "US men's soccer"]},
+}
+
+
 # Used when D1 can't be read (and seeded into D1 by migrations/0002).
 DEFAULT_WATCHLISTS = {
     "nfl": ["Baltimore Ravens"],
     "mlb": ["Baltimore Orioles"],
+    "soccer": ["USMNT"],
     "holding": ["VOO", "VXUS", "VTI"],
     "supplier": ["Owl's Brew", "Social Hour Cocktails", "Oxbow", "Twelve Percent", "Calvert Beer", "Soul Mega",
                  "Good Time N/A", "Fat Orange Cat", "Notch", "Hudson North", "Zolo"],

@@ -1,0 +1,373 @@
+"""Barnaba Daily ingest: fetch every feed, drop Fox News, dedupe, and write new stories to D1.
+
+Runs in GitHub Actions every 30 minutes.
+  python ingest/ingest.py           fetch and write to D1
+  python ingest/ingest.py --check   fetch only; report which feeds work (no D1 writes)
+
+Environment: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, FINNHUB_API_KEY (optional),
+D1_DATABASE_ID (optional; looked up by name otherwise).
+"""
+from __future__ import annotations
+
+import calendar
+import hashlib
+import html
+import os
+import re
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+import feedparser
+import requests
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, gnews  # noqa: E402
+
+DB_NAME = "barnaba-daily"
+MAX_AGE = 3 * 86400        # ignore stories older than this
+KEEP_FOR = 10 * 86400      # delete stories older than this (saved stories live in their own table)
+UA = "Mozilla/5.0 (compatible; BarnabaDailyBot/1.0; personal news reader)"
+NOW = int(time.time())
+CHECK = "--check" in sys.argv
+
+session = requests.Session()
+session.headers["User-Agent"] = UA
+
+
+# ---------------------------------------------------------------- D1 over the Cloudflare API
+class D1:
+    def __init__(self):
+        self.account = os.environ["CLOUDFLARE_ACCOUNT_ID"].strip()
+        self.headers = {"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN'].strip()}"}
+        self.base = f"https://api.cloudflare.com/client/v4/accounts/{self.account}/d1/database"
+        self.id = os.environ.get("D1_DATABASE_ID") or self._find()
+
+    def _find(self) -> str:
+        r = requests.get(self.base, headers=self.headers, params={"name": DB_NAME}, timeout=30)
+        r.raise_for_status()
+        for db in r.json().get("result", []):
+            if db.get("name") == DB_NAME:
+                return db["uuid"]
+        sys.exit(f"D1 database '{DB_NAME}' not found. Run the Deploy workflow first; it creates the database.")
+
+    def query(self, sql: str, params: list | None = None) -> list[dict]:
+        for attempt in range(3):
+            r = requests.post(f"{self.base}/{self.id}/query", headers=self.headers,
+                              json={"sql": sql, "params": params or []}, timeout=60)
+            if r.status_code < 500:
+                break
+            time.sleep(2 * (attempt + 1))
+        data = r.json()
+        if not data.get("success"):
+            raise RuntimeError(f"D1 error: {data.get('errors')}")
+        return data["result"][0].get("results", [])
+
+
+# ---------------------------------------------------------------- helpers
+def domain(url: str) -> str:
+    host = (urlsplit(url).hostname or "").lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def blocked(*urls: str, source: str = "") -> bool:
+    if source and source.strip().lower() in BLOCKED_SOURCES:
+        return True
+    for u in urls:
+        d = domain(u or "")
+        if any(d == b or d.endswith("." + b) for b in BLOCKED_DOMAINS):
+            return True
+    return False
+
+
+def canonical(url: str) -> str:
+    p = urlsplit(url.strip())
+    q = [(k, v) for k, v in parse_qsl(p.query, keep_blank_values=True)
+         if not k.lower().startswith(("utm_", "fbclid", "gclid", "cmpid", "ocid"))]
+    return urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path, urlencode(q), ""))
+
+
+def story_id(url: str) -> str:
+    return hashlib.sha1(canonical(url).encode()).hexdigest()[:20]
+
+
+def title_key(title: str) -> str:
+    t = re.sub(r"[^a-z0-9 ]+", "", title.lower())
+    return re.sub(r"\s+", " ", t).strip()[:120]
+
+
+def clean_text(s: str, limit: int = 280) -> str:
+    s = html.unescape(re.sub(r"<[^>]+>", " ", s or ""))
+    s = re.sub(r"\s+", " ", s).strip()
+    if len(s) > limit:
+        s = s[:limit].rsplit(" ", 1)[0].rstrip(",;:—-") + "…"
+    return s
+
+
+def find_image(e) -> str | None:
+    for key in ("media_content", "media_thumbnail"):
+        for m in e.get(key) or []:
+            u = m.get("url")
+            if u and (m.get("medium") in (None, "image") or "image" in (m.get("type") or "image")):
+                return upgrade_image(u)
+    for enc in e.get("enclosures") or []:
+        if (enc.get("type") or "").startswith("image") and enc.get("href"):
+            return upgrade_image(enc["href"])
+    blob = " ".join([e.get("summary") or ""] + [c.get("value", "") for c in e.get("content") or []])
+    m = re.search(r'<img[^>]+src="(https?://[^"]+)"', blob)
+    return upgrade_image(m.group(1)) if m else None
+
+
+def upgrade_image(u: str) -> str:
+    # BBC gives 240px thumbnails; ask for a larger size.
+    return re.sub(r"(ichef\.bbci\.co\.uk/(?:ace/standard|news))/\d+/", r"\1/976/", u)
+
+
+def published(e) -> int:
+    for key in ("published_parsed", "updated_parsed"):
+        t = e.get(key)
+        if t:
+            ts = calendar.timegm(t)
+            return min(ts, NOW)
+    return NOW
+
+
+# ---------------------------------------------------------------- fetching
+def fetch_feed(feed: dict) -> tuple[dict, list[dict], str]:
+    """Returns (feed, stories, status)."""
+    if feed.get("espn"):
+        return fetch_espn(feed)
+    max_age = feed.get("max_age_days", 3) * 86400
+    try:
+        r = session.get(feed["url"], timeout=25)
+        if r.status_code != 200:
+            return feed, [], f"HTTP {r.status_code}"
+        parsed = feedparser.parse(r.content)
+    except Exception as ex:  # network errors, timeouts
+        return feed, [], f"error: {type(ex).__name__}"
+    if not parsed.entries:
+        if feed.get("google") and not parsed.bozo:
+            return feed, [], "ok, 0 items (no news matched)"
+        return feed, [], "no items" + (" (not a valid feed)" if parsed.bozo else "")
+
+    out, fox = [], 0
+    for e in parsed.entries[:40]:
+        link, title = (e.get("link") or "").strip(), clean_text(e.get("title") or "", 300)
+        if not link.startswith("http") or not title:
+            continue
+        source = feed.get("source") or ""
+        src_href = ""
+        if feed.get("google"):
+            src = e.get("source") or {}
+            source, src_href = src.get("title") or source, src.get("href") or ""
+            if source and title.endswith(" - " + source):
+                title = title[: -len(source) - 3].strip()
+        if not source:
+            source = parsed.feed.get("title") or domain(link)
+        if blocked(link, src_href, source=source):
+            fox += 1
+            continue
+        ts = published(e)
+        if NOW - ts > max_age:
+            continue
+        if feed.get("section") == "openings" and any(c in title.lower() for c in CHAINS):
+            continue
+        summary = "" if feed.get("google") else clean_text(e.get("summary") or "")
+        if summary and title_key(summary).startswith(title_key(title)):
+            summary = ""
+        out.append({
+            "id": story_id(link), "url": link, "title": title, "title_key": title_key(title),
+            "summary": summary or None, "source": source[:200],
+            "source_domain": domain(src_href or link), "image": None if feed.get("google") else find_image(e),
+            "tab": feed["tab"], "section": feed.get("section"), "reason": reason_for(feed, title),
+            "is_top": 1 if feed.get("top") else 0, "published_at": ts, "fetched_at": NOW,
+        })
+    status = f"ok, {len(parsed.entries)} items, {len(out)} recent"
+    if fox:
+        status += f", {fox} Fox News removed"
+    return feed, out, status
+
+
+def fetch_espn(feed: dict) -> tuple[dict, list[dict], str]:
+    """ESPN's public news API. If ESPN refuses, use ESPN stories found through Google News."""
+    problem, articles = None, []
+    try:
+        r = session.get(feed["url"], timeout=25)
+        if r.status_code != 200:
+            problem = f"HTTP {r.status_code}"
+        else:
+            articles = r.json().get("articles") or []
+    except Exception as ex:
+        problem = f"error: {type(ex).__name__}"
+    if problem:
+        if feed.get("fallback"):
+            _, stories, status = fetch_feed(feed["fallback"])
+            return feed, stories, f"{status} (via Google News; ESPN said {problem})"
+        return feed, [], problem
+    out = []
+    for a in articles:
+        link = ((a.get("links") or {}).get("web") or {}).get("href") or ""
+        title = clean_text(a.get("headline") or "", 300)
+        if not link.startswith("http") or not title:
+            continue
+        try:
+            ts = min(int(datetime.fromisoformat(a["published"].replace("Z", "+00:00")).timestamp()), NOW)
+        except Exception:
+            ts = NOW
+        if NOW - ts > MAX_AGE:
+            continue
+        img = next((i.get("url") for i in a.get("images") or [] if i.get("url")), None)
+        out.append({
+            "id": story_id(link), "url": link, "title": title, "title_key": title_key(title),
+            "summary": clean_text(a.get("description") or "") or None, "source": "ESPN", "source_domain": domain(link),
+            "image": img, "tab": feed["tab"], "section": None, "reason": feed.get("reason"),
+            "is_top": 0, "published_at": ts, "fetched_at": NOW,
+        })
+    return feed, out, f"ok, {len(articles)} items, {len(out)} recent"
+
+
+def reason_for(feed: dict, title: str) -> str | None:
+    names = feed.get("watch_names")
+    if names:
+        hit = next((n for n in names if n.lower() in title.lower()), None)
+        return f"{hit} is on your watchlist." if hit else feed.get("reason")
+    return feed.get("reason")
+
+
+def finnhub_feeds(key: str, holdings: list[str]) -> tuple[dict, list[dict], str]:
+    feed = {"name": "Finnhub", "tab": "markets"}
+    out, errors = [], []
+    frm, to = (date.today() - timedelta(days=2)).isoformat(), date.today().isoformat()
+    calls = [("news", {"category": "general"}, None)] + [
+        ("company-news", {"symbol": s, "from": frm, "to": to}, s) for s in holdings]
+    for path, params, sym in calls:
+        try:
+            r = session.get(f"https://finnhub.io/api/v1/{path}", params={**params, "token": key}, timeout=25)
+            if r.status_code != 200:
+                errors.append(f"{sym or 'general'} HTTP {r.status_code}")
+                continue
+            items = r.json() or []
+        except Exception as ex:
+            errors.append(f"{sym or 'general'} {type(ex).__name__}")
+            continue
+        for it in items[:25]:
+            link, title = it.get("url") or "", clean_text(it.get("headline") or "", 300)
+            source = it.get("source") or "Finnhub"
+            ts = int(it.get("datetime") or NOW)
+            if not link.startswith("http") or not title or NOW - ts > MAX_AGE or blocked(link, source=source):
+                continue
+            out.append({
+                "id": story_id(link), "url": link, "title": title, "title_key": title_key(title),
+                "summary": clean_text(it.get("summary") or "") or None, "source": source[:200],
+                "source_domain": domain(link), "image": it.get("image") or None, "tab": "markets", "section": None,
+                "reason": f"{sym} is one of your holdings." if sym else None,
+                "is_top": 0, "published_at": min(ts, NOW), "fetched_at": NOW,
+            })
+    status = f"ok, {len(out)} recent" + (f"; problems: {', '.join(errors)}" if errors else "")
+    return feed, out, status
+
+
+def watchlist_feeds(w: dict) -> list[dict]:
+    feeds = []
+    for team in w.get("nfl", []) + w.get("mlb", []):
+        nick = team.split()[-1]
+        feeds.append(gnews(f'"{team}"', "sports", f"GN {team}", reason=f"The {nick} are on your watchlist."))
+    sup = w.get("supplier", [])
+    for i in range(0, len(sup), 4):
+        group = sup[i:i + 4]
+        q = "(" + " OR ".join(f'"{n}"' for n in group) + ") (beer OR brewing OR brewery OR cocktail OR beverage OR spirits OR seltzer)"
+        feeds.append(gnews(q, "trade", f"GN suppliers {i // 4 + 1}", days=7, watch_names=group,
+                           reason="A supplier or brand on your watchlist."))
+    dist = w.get("distributor", [])
+    if dist:
+        q = "(" + " OR ".join(f'"{n}"' for n in dist) + ") (beer OR beverage OR distributor OR distribution)"
+        feeds.append(gnews(q, "trade", "GN distributors", days=7, watch_names=dist, reason="A distributor on your watchlist."))
+    hold = w.get("holding", [])
+    if hold:
+        feeds.append(gnews("Vanguard (" + " OR ".join(hold) + ") ETF", "markets", "GN holdings", watch_names=hold,
+                           reason="One of your holdings."))
+    return feeds
+
+
+def load_watchlists(db: D1 | None) -> dict:
+    if db is None:
+        return DEFAULT_WATCHLISTS
+    try:
+        rows = db.query("SELECT kind, value FROM watchlists")
+    except Exception as ex:
+        print(f"Couldn't read watchlists ({ex}); using defaults.")
+        return DEFAULT_WATCHLISTS
+    w: dict[str, list[str]] = {}
+    for r in rows:
+        w.setdefault(r["kind"], []).append(r["value"])
+    return w or DEFAULT_WATCHLISTS
+
+
+# ---------------------------------------------------------------- main
+COLUMNS = ["id", "url", "title", "title_key", "summary", "source", "source_domain", "image", "tab", "section",
+           "reason", "is_top", "published_at", "fetched_at"]
+
+
+def main():
+    db = None if CHECK else D1()
+    feeds = FEEDS + watchlist_feeds(load_watchlists(db))
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(fetch_feed, feeds))
+    key = os.environ.get("FINNHUB_API_KEY", "").strip()
+    holdings = load_watchlists(db).get("holding", []) if not CHECK else DEFAULT_WATCHLISTS["holding"]
+    results.append(finnhub_feeds(key, holdings) if key else ({"name": "Finnhub"}, [], "skipped (no FINNHUB_API_KEY)"))
+
+    # Report
+    lines, failed = [], []
+    for feed, stories, status in results:
+        lines.append(f"{feed['name']}: {status}")
+        if not status.startswith("ok"):
+            failed.append(feed["name"])
+    print("\n".join(lines))
+    report = "%0A".join(l.replace("%", "%25") for l in lines)
+    print(f"::notice title=Feeds ({len(results) - len(failed)} of {len(results)} working)::{report}")
+    if failed:
+        print(f"::warning title=Feeds not working::{', '.join(failed)}")
+
+    # Dedupe within this run: prefer the outlet's own feed over Google News, and stories with photos.
+    best: dict[str, dict] = {}
+    for _, stories, _ in results:
+        for s in stories:
+            k = s["title_key"]
+            cur = best.get(k)
+            if cur is None:
+                best[k] = s
+                continue
+            keep = s if (s["image"] and not cur["image"]) else cur
+            best[k] = {**keep, "is_top": max(s["is_top"], cur["is_top"]),
+                       "summary": keep["summary"] or s["summary"] or cur["summary"]}
+    seen_ids, stories = set(), []
+    for s in best.values():
+        if s["id"] not in seen_ids:
+            seen_ids.add(s["id"])
+            stories.append(s)
+    print(f"{len(stories)} unique recent stories")
+    if CHECK:
+        return
+
+    existing = db.query("SELECT id, title_key FROM stories WHERE published_at > ?", [NOW - 8 * 86400])
+    known_ids = {r["id"] for r in existing}
+    known_titles = {r["title_key"] for r in existing}
+    new = [s for s in stories if s["id"] not in known_ids and s["title_key"] not in known_titles]
+
+    per = 100 // len(COLUMNS)  # D1 allows 100 bound values per query
+    placeholders = "(" + ",".join("?" * len(COLUMNS)) + ")"
+    for i in range(0, len(new), per):
+        chunk = new[i:i + per]
+        sql = f"INSERT OR IGNORE INTO stories ({','.join(COLUMNS)}) VALUES " + ",".join([placeholders] * len(chunk))
+        db.query(sql, [s[c] for s in chunk for c in COLUMNS])
+    db.query("DELETE FROM stories WHERE published_at < ?", [NOW - KEEP_FOR])
+    print(f"Wrote {len(new)} new stories to D1.")
+    print(f"::notice title=Ingest::{len(new)} new stories added")
+
+
+if __name__ == "__main__":
+    main()

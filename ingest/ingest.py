@@ -202,6 +202,12 @@ def fetch_rss(feed: dict) -> tuple[dict, list[dict], str]:
             continue
         if feed.get("section") == "openings" and any(c in title.lower() for c in CHAINS):
             continue
+        if feed.get("require"):
+            text = f"{title} {clean_text(e.get('summary') or '')}"
+            if not all(re.search(rx, text, re.I) for rx in feed["require"]):
+                continue
+        if feed.get("strip_credit"):  # Techmeme adds "(Author / Outlet)" to headlines
+            title = re.sub(r"\s*\([^()]*/[^()]*\)\s*$", "", title)
         summary = "" if feed.get("google") else clean_text(e.get("summary") or "")
         if summary and title_key(summary).startswith(title_key(title)):
             summary = ""

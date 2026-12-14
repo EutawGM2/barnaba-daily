@@ -1,11 +1,13 @@
 // Barnaba Daily service worker: keeps the app shell and the latest headlines for offline use.
-const SHELL = 'bd-shell-v5';
+const SHELL = 'bd-shell-v6';
 const API = 'bd-api';
 const FONTS = 'bd-fonts';
 const SHELL_FILES = ['/', '/app.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL)
+    .then((c) => c.addAll(SHELL_FILES.map((u) => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -37,12 +39,12 @@ self.addEventListener('fetch', (e) => {
 
   // Pages: network first, fall back to the cached app shell.
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(() => caches.match('/', { cacheName: SHELL })));
+    e.respondWith(fetch(req, { cache: 'no-cache' }).catch(() => caches.match('/', { cacheName: SHELL })));
     return;
   }
 
-  // App files: serve the cached copy, refresh it in the background.
-  e.respondWith(staleWhileRevalidate(SHELL, req));
+  // App files: always the latest when online; the saved copy only when offline.
+  e.respondWith(networkFirst(SHELL, req));
 });
 
 async function cacheFirst(name, req) {
@@ -67,9 +69,3 @@ async function networkFirst(name, req) {
   }
 }
 
-async function staleWhileRevalidate(name, req) {
-  const cache = await caches.open(name);
-  const hit = await cache.match(req);
-  const net = fetch(req).then((res) => { if (res.ok) cache.put(req, res.clone()); return res; }).catch(() => hit);
-  return hit || net;
-}

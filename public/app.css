@@ -79,6 +79,10 @@ main.swipe-anim { transition: transform .18s ease, opacity .18s ease; }
 .byline { font-size: 13px; color: var(--muted); }
 .byline b { font-weight: 600; color: var(--ink); }
 .actions { display: flex; flex: none; margin-right: -10px; }
+.pri { font-variant: small-caps; text-transform: lowercase; letter-spacing: .1em; font-weight: 600; color: var(--accent); margin-right: 2px; }
+.quick { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; margin-top: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--hair); font-size: 14px; }
+.quick .sc { font-size: 11px; color: var(--muted); }
+.quick a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; color: var(--accent); }
 .why { font-size: 12px; font-style: italic; color: var(--muted); }
 
 /* Two-column secondary stories */

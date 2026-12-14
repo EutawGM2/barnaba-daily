@@ -2,7 +2,7 @@
 // Keep handlers light: the free plan allows 10 ms of CPU per request.
 
 const TABS = ['world', 'trade', 'sports', 'markets'];
-const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, published_at';
+const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, published_at';
 const DAY = 86400;
 
 export default {
@@ -68,9 +68,10 @@ async function frontPage(env) {
   ).bind(since).all();
 
   const used = new Set();
-  const take = (pred, n) => {
+  const ranked = priorityFirst(results);
+  const take = (pred, n, list = ranked) => {
     const out = [];
-    for (const s of results) {
+    for (const s of list) {
       if (out.length >= n) break;
       if (!used.has(s.id) && pred(s)) { used.add(s.id); out.push(s); }
     }
@@ -79,9 +80,9 @@ async function frontPage(env) {
 
   const fresh = now() - 12 * 3600;
   const lead =
-    take((s) => s.tab === 'world' && s.is_top && s.image && s.published_at > fresh, 1)[0] ||
-    take((s) => s.tab === 'world' && s.image, 1)[0] ||
-    take((s) => s.tab === 'world', 1)[0] || null;
+    take((s) => s.tab === 'world' && s.is_top && s.image && s.published_at > fresh, 1, results)[0] ||
+    take((s) => s.tab === 'world' && s.image, 1, results)[0] ||
+    take((s) => s.tab === 'world', 1, results)[0] || null;
 
   const secondary = [];
   for (const t of ['trade', 'sports', 'markets', 'world']) {
@@ -106,12 +107,19 @@ async function tabPage(env, tab) {
   const { results } = await env.DB.prepare(
     `SELECT ${COLS} FROM stories WHERE tab = ? AND published_at > ? ORDER BY published_at DESC LIMIT 80`
   ).bind(tab, since).all();
-  const main = results.filter((s) => s.section !== 'openings');
+  const main = priorityFirst(results.filter((s) => s.section !== 'openings'));
   const openings = results.filter((s) => s.section === 'openings').slice(0, 12);
   const leadIdx = Math.max(0, main.findIndex((s) => s.image));
   const lead = main.length ? main.splice(leadIdx, 1)[0] : null;
   const n = Math.min(4, main.length) & ~1; // even, for the two-column grid
   return { lead, secondary: main.slice(0, n), stories: main.slice(n, 50), openings, updated: latest(results) };
+}
+
+// Priority-source stories from the last 24 hours go first; everything else stays newest first.
+function priorityFirst(rows) {
+  const cutoff = now() - DAY;
+  const hot = (s) => s.priority && s.published_at > cutoff;
+  return [...rows.filter(hot), ...rows.filter((s) => !hot(s))];
 }
 
 function latest(rows) {

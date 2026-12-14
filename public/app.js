@@ -452,7 +452,19 @@
     } finally { loading = false; }
   }
 
+  // Masthead: when the headlines were last brought up to date.
+  function setEdition(data) {
+    const ts = data && (data.fetched || data.updated);
+    if (!ts) return;
+    const t = new Date(ts * 1000);
+    const today = t.toDateString() === new Date().toDateString();
+    const time = t.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    document.getElementById('edition').textContent =
+      `Updated ${today ? '' : t.toLocaleDateString('en-US', { weekday: 'short' }) + ' '}${time}`;
+  }
+
   function paint(tab, data) {
+    setEdition(data);
     view.className = tab === 'front' ? '' : `d-${tab}`; // each desk has its own color
     const live = store.get('bd-live', null);
     view.innerHTML = (tab === 'front' ? weatherHtml(live && live.weather) : '') + stripHtml(tab, live) +

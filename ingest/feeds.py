@@ -29,6 +29,18 @@ def gnews(query, tab, name, days=2, **extra):
 # links out; anything behind a login opens on the outlet's own site.
 PRIORITY_REASON = "One of your priority sources."
 
+def site(name, url, tab, domain, section=None, days=2, **extra):
+    """An outlet's own feed, falling back to its stories on Google News if the feed fails."""
+    return {"name": name, "url": url, "tab": tab, "source": name, "section": section, "max_age_days": max(days, 3),
+            "fallback": gnews(f"site:{domain}", tab, f"{name} via Google News", days=days, source=name, section=section),
+            **extra}
+
+
+def research(name, query, **extra):
+    """Data & Research box on The Trade. Releases are infrequent, so look back a month."""
+    return gnews(query, "trade", name, days=30, section="research", reason=f"New data or research ({name}).", **extra)
+
+
 FEEDS = [
     # ---------- Priority sources ----------
     # AP blocks robot readers of its site, so read it through Google News.
@@ -58,13 +70,32 @@ FEEDS = [
     {"name": "Good Beer Hunting", "url": "http://goodbeerhunting.com/blog?format=rss", "tab": "trade", "source": "Good Beer Hunting"},
     # Craft Brewing Business retired its RSS feed; read it through Google News.
     gnews("site:craftbrewingbusiness.com", "trade", "Craft Brewing Business", days=7),
-    {"name": "Brewers Association", "url": "https://www.brewersassociation.org/feed/", "tab": "trade", "source": "Brewers Association"},
+    site("Brewers Association", "https://www.brewersassociation.org/feed/", "trade", "brewersassociation.org", days=7),
     gnews('"craft beer" distribution OR distributor', "trade", "GN craft beer distribution", reason="Craft beer distribution news."),
     gnews('"RTD cocktails" OR "ready-to-drink cocktails" OR "canned cocktails"', "trade", "GN RTD cocktails", reason="RTD cocktail news."),
     gnews('"non-alcoholic beer" OR "N/A beer" OR "NA beer"', "trade", "GN N/A beer", days=7, reason="Non-alcoholic beer news."),
     gnews('TTB alcohol OR "Alcohol and Tobacco Tax and Trade Bureau"', "trade", "GN TTB", days=7, reason="TTB and federal alcohol rules."),
     gnews('(Maryland OR "District of Columbia" OR "Washington DC" OR Delaware) (alcohol OR liquor OR beer) (law OR bill OR regulation OR license)',
           "trade", "GN MD/DC/DE alcohol rules", reason="Alcohol rules in MD, DC and DE."),
+    site("Shanken News Daily", "https://www.shankennewsdaily.com/index.php/feed/", "trade", "shankennewsdaily.com", days=7),
+    site("VinePair", "https://vinepair.com/feed/", "trade", "vinepair.com"),
+    site("The Spirits Business", "https://www.thespiritsbusiness.com/feed/", "trade", "thespiritsbusiness.com"),
+    site("Beverage Industry", "https://www.bevindustry.com/rss/articles", "trade", "bevindustry.com", days=7),
+    site("The Drinks Business", "https://www.thedrinksbusiness.com/feed/", "trade", "thedrinksbusiness.com"),
+    site("Beverage Dynamics", "https://beveragedynamics.com/feed/", "trade", "beveragedynamics.com", days=7),
+
+    # Data & Research box on The Trade
+    research("IWSR", "site:theiwsr.com OR IWSR (alcohol OR spirits OR beer OR RTD)"),
+    research("NIQ", "(NIQ OR NielsenIQ) (beer OR alcohol OR spirits OR wine OR RTD OR beverage)"),
+    research("NBWA Beer Purchasers' Index", '"Beer Purchasers Index" OR "Beer Purchasers\' Index" OR site:nbwa.org'),
+    research("Brewers Association data", '"Brewers Association" (production OR "market share" OR "brewery count" OR data OR report)'),
+    research("Circana", "Circana (beer OR alcohol OR spirits OR wine OR beverage)"),
+    research("CGA by NIQ", '"CGA by NIQ" OR site:cgastrategy.com OR "CGA" on-premise'),
+    research("Distilled Spirits Council", '"Distilled Spirits Council" OR site:distilledspirits.org'),
+    research("Beer Institute", '"Beer Institute" OR site:beerinstitute.org'),
+    research("TTB", "site:ttb.gov"),
+    research("Gallup", "Gallup (alcohol OR drinking OR drinkers)"),
+
     # Watchlist suppliers, brands and distributors are added from D1 at run time (see ingest.py).
 
     # ---------- New Openings (shown inside The Trade) ----------
@@ -95,6 +126,39 @@ FEEDS = [
     gnews("site:finance.yahoo.com", "markets", "Yahoo Finance"),
     {"name": "Federal Reserve", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "tab": "markets", "source": "Federal Reserve",
      "reason": "A Federal Reserve press release."},
+]
+
+# ---------- Tech and Film ----------
+FEEDS += [
+    site("TechCrunch", "https://techcrunch.com/feed/", "tech", "techcrunch.com"),
+    site("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "tech", "arstechnica.com"),
+    {"name": "Techmeme", "url": "https://www.techmeme.com/feed.xml", "tab": "tech", "source": "Techmeme",
+     "reason": "One of the day's biggest tech stories (Techmeme)."},
+    site("Engadget", "https://www.engadget.com/rss.xml", "tech", "engadget.com"),
+    site("9to5Mac", "https://9to5mac.com/feed/", "tech", "9to5mac.com"),
+    site("Tom's Hardware", "https://www.tomshardware.com/feeds/all", "tech", "tomshardware.com"),
+    site("VentureBeat", "https://venturebeat.com/feed/", "tech", "venturebeat.com"),
+    site("MacRumors", "https://feeds.macrumors.com/MacRumors-All", "tech", "macrumors.com"),
+    # AI box on the Tech tab
+    site("The Rundown AI", "https://www.therundown.ai/feed", "tech", "therundown.ai", section="ai", max_age_days=7),
+    site("Ben's Bites", "https://www.bensbites.com/feed", "tech", "bensbites.com", section="ai", max_age_days=7),
+    site("TechCrunch AI", "https://techcrunch.com/category/artificial-intelligence/feed/", "tech", "techcrunch.com", section="ai"),
+    {"name": "Hugging Face Papers", "url": "https://huggingface.co/api/daily_papers", "tab": "tech", "section": "ai",
+     "hf_papers": True, "reason": "Today's notable AI research (Hugging Face Daily Papers)."},
+
+    site("Deadline", "https://deadline.com/v/film/feed/", "film", "deadline.com"),
+    site("IndieWire", "https://www.indiewire.com/feed/", "film", "indiewire.com"),
+    site("The Film Stage", "https://thefilmstage.com/feed/", "film", "thefilmstage.com"),
+    site("Dark Horizons", "https://www.darkhorizons.com/feed/", "film", "darkhorizons.com"),
+    site("SlashFilm", "https://www.slashfilm.com/feed/", "film", "slashfilm.com"),
+    site("The Playlist", "https://theplaylist.net/feed/", "film", "theplaylist.net"),
+    site("FirstShowing", "https://www.firstshowing.net/feed/", "film", "firstshowing.net"),
+    site("RogerEbert.com", "https://www.rogerebert.com/feed", "film", "rogerebert.com"),
+    site("ScreenCrush", "https://screencrush.com/feed/", "film", "screencrush.com"),
+    gnews('"box office" weekend', "film", "Box office", reason="Box office results."),
+    # What's Streaming box on the Film tab
+    site("What's on Netflix", "https://www.whats-on-netflix.com/feed/", "film", "whats-on-netflix.com", section="streaming"),
+    site("Letterboxd Journal", "https://letterboxd.com/journal/rss/", "film", "letterboxd.com/journal", section="streaming"),
 ]
 
 # Used when D1 can't be read (and seeded into D1 by migrations/0002).

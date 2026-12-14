@@ -68,3 +68,22 @@ jobs:
           npx wrangler deploy 2>&1 | tee deploy.log
           URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1 || true)
           if [ -n "$URL" ]; then echo "::notice title=App address::$URL"; echo "App address: $URL" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      # Keys the Worker needs for live data and alerts. Only the ones that are set get sent; nothing is printed.
+      - name: Give the Worker its keys
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          jq -n 'env | with_entries(select(.key | IN("ODDS_API_KEY","FINNHUB_API_KEY","VAPID_PUBLIC_KEY","VAPID_PRIVATE_KEY","DISPATCH_TOKEN")) | select(.value != ""))' > "$RUNNER_TEMP/keys.json"
+          echo "Keys set: $(jq -r 'keys | join(", ")' "$RUNNER_TEMP/keys.json")"
+          missing=""
+          for k in VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY DISPATCH_TOKEN; do jq -e --arg k "$k" 'has($k)' "$RUNNER_TEMP/keys.json" >/dev/null || missing="$missing $k"; done
+          [ -z "$missing" ] || echo "::warning title=Missing keys::Not set yet:$missing (alerts or on-time jobs stay off until they are added)"
+          npx wrangler secret bulk "$RUNNER_TEMP/keys.json"
+          rm -f "$RUNNER_TEMP/keys.json"

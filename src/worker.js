@@ -1,5 +1,7 @@
 // Barnaba Daily Worker: a small JSON API. Static files (the app) are served from public/.
 // Keep handlers light: the free plan allows 10 ms of CPU per request.
+import { ALERT_DEFAULTS, alertSettings, runCron, runPart } from './live.js';
+import { sendPush } from './push.js';
 
 const TABS = ['sports', 'film', 'tech', 'markets', 'trade', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
@@ -49,7 +51,14 @@ export default {
       return json({ error: 'server_error' }, 500);
     }
   },
+  // The one cron trigger (every 5 minutes): live scores, lines, prices, line-move alerts, and starting the GitHub jobs.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runCron(env, event.scheduledTime));
+  },
 };
+
+const PUSH_HOSTS = /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
+const LIVE_PARTS = ['nfl', 'other', 'markets'];
 
 async function route(request, env, url) {
   const path = url.pathname;
@@ -60,6 +69,75 @@ async function route(request, env, url) {
     if (tab === 'front') return json(await frontPage(env), 200, 60);
     if (!TABS.includes(tab)) return json({ error: 'unknown_tab' }, 400);
     return json(await tabPage(env, tab), 200, 60);
+  }
+
+  if (path === '/api/live' && method === 'GET') {
+    const [nfl, other, mk, recent] = await Promise.all([
+      ...LIVE_PARTS.map((p) => env.CACHE.get(`live:${p}`, 'json')),
+      env.DB.prepare('SELECT title, body, at FROM alerts WHERE at > ? ORDER BY at DESC LIMIT 10').bind(now() - 2 * DAY).all(),
+    ]);
+    const games = [...((other && other.games) || []), ...((nfl && nfl.games) || [])];
+    return json({
+      games, markets: mk || null, moves: recent.results,
+      updated: Math.max((nfl && nfl.updated) || 0, (other && other.updated) || 0, (mk && mk.updated) || 0) || null,
+    }, 200, 60);
+  }
+
+  // A dry run of one part of the strip, for testing: fetches and returns it without saving or alerting.
+  if (path === '/api/live/check' && method === 'GET') {
+    const part = url.searchParams.get('part') || 'nfl';
+    if (!LIVE_PARTS.includes(part)) return json({ error: 'bad_part' }, 400);
+    return json(await runPart(env, part, { dryRun: true, debug: url.searchParams.has('debug') }));
+  }
+
+  if (path === '/api/push/key' && method === 'GET') return json({ key: env.VAPID_PUBLIC_KEY || null }, 200, 300);
+
+  if (path === '/api/push/subscribe' && method === 'POST') {
+    const b = await body(request);
+    const sub = pushSub(b);
+    if (!sub) return json({ error: 'bad_subscription' }, 400);
+    await env.DB.prepare('INSERT OR REPLACE INTO push_subs (endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?)')
+      .bind(sub.endpoint, sub.p256dh, sub.auth, now()).run();
+    return json({ ok: true });
+  }
+
+  if (path === '/api/push/unsubscribe' && method === 'POST') {
+    const b = await body(request);
+    await env.DB.prepare('DELETE FROM push_subs WHERE endpoint = ?').bind(String(b.endpoint || '')).run();
+    return json({ ok: true });
+  }
+
+  if (path === '/api/push/test' && method === 'POST') {
+    const b = await body(request);
+    const sub = await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_subs WHERE endpoint = ?').bind(String(b.endpoint || '')).first();
+    if (!sub) return json({ error: 'not_subscribed' }, 404);
+    if (!env.VAPID_PRIVATE_KEY) return json({ error: 'no_keys' }, 503);
+    const status = await sendPush(sub, {
+      title: 'Barnaba Daily', body: 'Alerts are working. Line moves will show up here.', url: '/#settings', tag: 'test',
+    }, env);
+    return json({ ok: status < 300, status });
+  }
+
+  if (path === '/api/alerts/settings' && method === 'GET') {
+    const [set, subs] = await Promise.all([
+      alertSettings(env), env.DB.prepare('SELECT COUNT(*) AS n FROM push_subs').first(),
+    ]);
+    return json({ settings: set, phones: subs.n });
+  }
+
+  if (path === '/api/alerts/settings' && method === 'POST') {
+    const b = await body(request);
+    const cur = await alertSettings(env);
+    const clamp = (v, lo, hi, d) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d);
+    const next = {
+      spread: clamp(b.spread ?? cur.spread, 0.5, 10, ALERT_DEFAULTS.spread),
+      total: clamp(b.total ?? cur.total, 0.5, 15, ALERT_DEFAULTS.total),
+      keys: b.keys === undefined ? cur.keys : !!b.keys,
+      nfl: ['all', 'teams', 'off'].includes(b.nfl) ? b.nfl : cur.nfl,
+      mlb: b.mlb === undefined ? cur.mlb : !!b.mlb,
+    };
+    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('alerts', ?)").bind(JSON.stringify(next)).run();
+    return json({ settings: next });
   }
 
   if (path === '/api/event' && method === 'POST') return json(await logEvent(env, await body(request)));
@@ -328,6 +406,17 @@ function withTopSlots(list) {
 // ---------------------------------------------------------------- taps and mutes
 async function body(request) {
   try { return (await request.json()) || {}; } catch { return {}; }
+}
+
+function pushSub(b) {
+  const endpoint = String(b.endpoint || '');
+  const keys = b.keys || {};
+  let host;
+  try { host = new URL(endpoint).hostname; } catch { return null; }
+  if (!endpoint.startsWith('https://') || !PUSH_HOSTS.test(host) || endpoint.length > 1000) return null;
+  const ok = (k) => typeof k === 'string' && /^[\w-]{10,200}$/.test(k);
+  if (!ok(keys.p256dh) || !ok(keys.auth)) return null;
+  return { endpoint, p256dh: keys.p256dh, auth: keys.auth };
 }
 
 function muteKey(b) {

@@ -1,5 +1,5 @@
 // Barnaba Daily service worker: keeps the app shell and the latest headlines for offline use.
-const SHELL = 'bd-shell-v8';
+const SHELL = 'bd-shell-v9';
 const API = 'bd-api';
 const FONTS = 'bd-fonts';
 const SHELL_FILES = ['/', '/app.css', '/app.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/apple-touch-icon.png'];
@@ -32,7 +32,7 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname === '/version.json') return; // always straight from the network
 
   // Headlines: network first, fall back to the last copy.
-  if (url.pathname.startsWith('/api/feed') || url.pathname === '/api/saved' || url.pathname === '/api/briefing') {
+  if (url.pathname.startsWith('/api/feed') || url.pathname === '/api/saved' || url.pathname === '/api/briefing' || url.pathname === '/api/live') {
     e.respondWith(networkFirst(API, req));
     return;
   }
@@ -70,3 +70,24 @@ async function networkFirst(name, req) {
   }
 }
 
+
+// Line-move alerts.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data ? e.data.json() : {}; } catch { m = { body: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(m.title || 'Barnaba Daily', {
+    body: m.body || '', tag: m.tag || undefined, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+    data: { url: m.url || '/#sports' },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const target = new URL((e.notification.data && e.notification.data.url) || '/', self.location.origin).href;
+  e.waitUntil((async () => {
+    for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) {
+      if ('focus' in c) { await c.focus(); if ('navigate' in c) await c.navigate(target).catch(() => {}); return; }
+    }
+    await self.clients.openWindow(target);
+  })());
+});

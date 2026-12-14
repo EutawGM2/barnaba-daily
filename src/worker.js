@@ -24,7 +24,7 @@ const BOXES = {
   film: [{ section: 'streaming', title: 'What’s Streaming' }],
 };
 const BOX_SECTIONS = Object.values(BOXES).flat().map((b) => b.section);
-const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, watch, tags, published_at';
+const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, watch, tags, published_at, fetched_at';
 const DAY = 86400;
 
 // ---- Learning from taps (Phase 3) ----
@@ -346,7 +346,7 @@ async function frontPage(env) {
   const letters = take((s) => s.tab === 'newsletters', 5);
   if (letters.length) sections.push({ tab: 'newsletters', title: 'From Your Newsletters', stories: letters, boxes: [] });
 
-  return { lead, secondary, sections, updated: latest(results) };
+  return { lead, secondary, sections, updated: latest(results), fetched: lastFetch(results) };
 }
 
 async function tabPage(env, tab) {
@@ -373,7 +373,7 @@ async function tabPage(env, tab) {
   const lead = main.length ? main.splice(leadIdx, 1)[0] : null;
   const list = withTopSlots(main);
   const n = Math.min(4, list.length) & ~1; // even, for the two-column grid
-  return { lead, secondary: list.slice(0, n), stories: list.slice(n, 50), boxes, updated: latest(results) };
+  return { lead, secondary: list.slice(0, n), stories: list.slice(n, 50), boxes, updated: latest(results), fetched: lastFetch(results) };
 }
 
 // ---------------------------------------------------------------- ranking
@@ -536,6 +536,11 @@ async function learning(env) {
 
 function latest(rows) {
   return rows.reduce((m, s) => Math.max(m, s.published_at || 0), 0) || null;
+}
+
+// When the newest headlines were pulled in (the ingest job's last run that found new stories).
+function lastFetch(rows) {
+  return rows.reduce((m, s) => Math.max(m, s.fetched_at || 0), 0) || null;
 }
 
 function now() {

@@ -25,15 +25,18 @@ def engine() -> str:
     return (os.environ.get("AI_ENGINE") or "gemini").strip().lower()
 
 
-def generate_json(system: str, prompt: str) -> tuple[dict, str]:
-    """Returns (parsed JSON, engine/model used). Raises AIError if every attempt fails."""
+def generate_json(system: str, prompt: str, models: list[str] | None = None, tries: int = 4,
+                  claude_model: str | None = None) -> tuple[dict, str]:
+    """Returns (parsed JSON, engine/model used). Raises AIError if every attempt fails.
+    models: Gemini models to try in order (default GEMINI_MODELS). tries: attempts per model."""
     e = engine()
     if e == "claude":
-        return _claude(system, prompt), f"claude:{CLAUDE_MODEL}"
+        m = claude_model or CLAUDE_MODEL
+        return _claude(system, prompt, m), f"claude:{m}"
     if e == "gemini":
         errors = []
-        for model in GEMINI_MODELS:
-            for attempt in range(4):
+        for model in models or GEMINI_MODELS:
+            for attempt in range(tries):
                 try:
                     return _gemini(model, system, prompt), f"gemini:{model}"
                 except AIError as ex:
@@ -41,7 +44,8 @@ def generate_json(system: str, prompt: str) -> tuple[dict, str]:
                     print(f"  {errors[-1]}")
                     if "HTTP 404" in str(ex) or "HTTP 400" in str(ex):  # model not available: try the next one
                         break
-                    time.sleep(20 * (attempt + 1))  # busy or rate-limited: wait longer each time
+                    if attempt + 1 < tries:
+                        time.sleep(20 * (attempt + 1))  # busy or rate-limited: wait longer each time
         raise AIError(" | ".join(errors))
     raise AIError(f"Unknown AI_ENGINE '{e}' (use gemini or claude)")
 
@@ -85,14 +89,14 @@ def _gemini(model: str, system: str, prompt: str) -> dict:
     return _parse("".join(p.get("text", "") for p in parts))
 
 
-def _claude(system: str, prompt: str) -> dict:
+def _claude(system: str, prompt: str, model: str = CLAUDE_MODEL) -> dict:
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key:
         raise AIError("ANTHROPIC_API_KEY is not set")
     r = requests.post(
         "https://api.anthropic.com/v1/messages",
         headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-        json={"model": CLAUDE_MODEL, "max_tokens": 8000, "system": system,
+        json={"model": model, "max_tokens": 8000, "system": system,
               "messages": [{"role": "user", "content": prompt + "\n\nReply with the JSON object only."}]},
         timeout=300,
     )

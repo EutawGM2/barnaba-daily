@@ -19,8 +19,24 @@ const BOXES = {
   film: [{ section: 'streaming', title: 'What’s Streaming' }],
 };
 const BOX_SECTIONS = Object.values(BOXES).flat().map((b) => b.section);
-const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, watch, published_at';
+const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, watch, tags, published_at';
 const DAY = 86400;
+
+// ---- Learning from taps (Phase 3) ----
+// A save or share says more than an open. Every score fades by half every 15 days, so a month-old habit counts
+// for a quarter and the feed keeps up with what you read now.
+const WEIGHTS = { open: 1, save: 3, share: 3 };
+const HALF_LIFE = 15 * DAY;
+const TOP_EVERY = 10; // every 10th slot is a top story, whatever the scores say
+const OFF_TOPIC = 'off-topic';
+const WATCH_KINDS = ['nfl', 'mlb', 'soccer', 'holding', 'us_index', 'intl_index', 'supplier', 'distributor'];
+const TAG_LABELS = {
+  ravens: 'the Ravens', orioles: 'the Orioles', usmnt: 'the USMNT', nfl: 'the NFL', mlb: 'MLB', nba: 'the NBA', nhl: 'the NHL',
+  ai: 'AI', tv: 'TV', 'n/a beer': 'N/A beer', 'rtd & seltzer': 'RTDs & seltzer', 'm&a': 'mergers & deals',
+  'fed & rates': 'the Fed & rates', 'etfs & investing': 'ETFs & investing', 'maryland & dc': 'Maryland & DC',
+  'white house': 'the White House', congress: 'Congress', apple: 'Apple',
+};
+const tagLabel = (t) => TAG_LABELS[t] || t;
 
 export default {
   async fetch(request, env) {
@@ -44,6 +60,56 @@ async function route(request, env, url) {
     if (tab === 'front') return json(await frontPage(env), 200, 60);
     if (!TABS.includes(tab)) return json({ error: 'unknown_tab' }, 400);
     return json(await tabPage(env, tab), 200, 60);
+  }
+
+  if (path === '/api/event' && method === 'POST') return json(await logEvent(env, await body(request)));
+
+  if (path === '/api/mute' && method === 'POST') {
+    const m = muteKey(await body(request));
+    if (!m) return json({ error: 'bad_mute' }, 400);
+    await env.DB.batch([
+      env.DB.prepare('INSERT OR REPLACE INTO mutes (kind, key, at) VALUES (?, ?, ?)').bind(m.kind, m.key, now()),
+      env.DB.prepare('DELETE FROM scores WHERE kind = ? AND key = ?').bind(m.kind, m.key),
+    ]);
+    return json({ ok: true });
+  }
+
+  if (path === '/api/unmute' && method === 'POST') {
+    const m = muteKey(await body(request));
+    if (!m) return json({ error: 'bad_mute' }, 400);
+    await env.DB.prepare('DELETE FROM mutes WHERE kind = ? AND key = ?').bind(m.kind, m.key).run();
+    return json({ ok: true });
+  }
+
+  if (path === '/api/learning' && method === 'GET') return json(await learning(env));
+
+  if (path === '/api/learning/reset' && method === 'POST') {
+    await env.DB.batch([env.DB.prepare('DELETE FROM scores'), env.DB.prepare('DELETE FROM events')]);
+    return json({ ok: true });
+  }
+
+  if (path === '/api/watchlists' && method === 'GET') {
+    const { results } = await env.DB.prepare('SELECT kind, value FROM watchlists ORDER BY rowid').all();
+    const lists = Object.fromEntries(WATCH_KINDS.map((k) => [k, []]));
+    for (const r of results) if (lists[r.kind]) lists[r.kind].push(r.value);
+    return json({ lists });
+  }
+
+  if (path === '/api/watchlists' && (method === 'POST' || method === 'DELETE')) {
+    const b = await body(request);
+    const kind = String(b.kind || '');
+    const value = String(b.value || '').replace(/\s+/g, ' ').trim();
+    if (!WATCH_KINDS.includes(kind) || !value || value.length > 60) return json({ error: 'bad_watchlist' }, 400);
+    if (method === 'DELETE') {
+      await env.DB.prepare('DELETE FROM watchlists WHERE kind = ? AND value = ?').bind(kind, value).run();
+      return json({ ok: true });
+    }
+    const { n } = await env.DB.prepare('SELECT COUNT(*) AS n FROM watchlists WHERE kind = ?').bind(kind).first();
+    if (n >= 40) return json({ error: 'list_full' }, 400);
+    await env.DB.prepare(
+      'INSERT INTO watchlists (kind, value) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM watchlists WHERE kind = ? AND lower(value) = lower(?))'
+    ).bind(kind, value, kind, value).run();
+    return json({ ok: true });
   }
 
   if (path === '/api/briefing' && method === 'GET') {
@@ -88,12 +154,16 @@ async function route(request, env, url) {
 // Front Page: a sports lead, four secondary stories (Film, Tech, Markets, Trade), then desk sections in tab order.
 async function frontPage(env) {
   const since = now() - 2 * DAY;
-  const { results } = await env.DB.prepare(
-    `SELECT ${COLS} FROM stories WHERE published_at > ? ORDER BY published_at DESC LIMIT 600`
-  ).bind(since).all();
+  const [res, ...profRes] = await env.DB.batch([
+    env.DB.prepare(`SELECT ${COLS} FROM stories WHERE published_at > ? ORDER BY published_at DESC LIMIT 600`).bind(since),
+    ...profileQueries(env),
+  ]);
+  const results = res.results;
+  const profile = makeProfile(profRes);
 
   const used = new Set();
-  const ranked = priorityFirst(results);
+  const ranked = rank(results, profile);
+  const newest = [...ranked].sort((a, b) => b.published_at - a.published_at);
   const take = (pred, n, list = ranked) => {
     const out = [];
     for (const s of list) {
@@ -123,19 +193,29 @@ async function frontPage(env) {
   }
   if (secondary.length % 2) used.delete(secondary.pop().id); // keep the two-column grid even
 
-  const section = (tab, title, n) => ({
-    tab, title,
-    stories: take((s) => s.tab === tab && !s.section, n),
-    boxes: (BOXES[tab] || []).map((b) => ({ title: b.title, stories: take((s) => s.tab === tab && s.section === b.section, 3) })),
-  });
-  // Desk order matches the tab bar; Nation & World sits at the bottom.
+  // A top-story slot: the newest top story in that desk (or simply its newest story), picked whatever the scores say.
+  const topSlot = (pred) => {
+    const s = take((x) => pred(x) && x.is_top && x.published_at > now() - 12 * 3600, 1, newest)[0] || take(pred, 1, newest)[0];
+    return s ? [{ ...s, why: TOP_WHY }] : [];
+  };
+  const section = (tab, title, n, withTop) => {
+    const pred = (s) => s.tab === tab && !s.section;
+    const stories = take(pred, withTop ? n - 1 : n);
+    if (withTop) stories.push(...topSlot(pred));
+    return {
+      tab, title, stories,
+      boxes: (BOXES[tab] || []).map((b) => ({ title: b.title, stories: take((s) => s.tab === tab && s.section === b.section, 3) })),
+    };
+  };
+  // Desk order matches the tab bar; Nation & World sits at the bottom. Three of the desks keep a top-story slot,
+  // so about one story in ten on the page is there regardless of your taps.
   const sections = [
-    section('sports', 'Sports Desk', 4),
+    section('sports', 'Sports Desk', 4, true),
     section('film', 'Film', 3),
     section('tech', 'Tech', 3),
-    section('markets', 'Markets', 3),
+    section('markets', 'Markets', 3, true),
     section('trade', 'The Trade', 3),
-    section('world', 'Nation & World', 3),
+    section('world', 'Nation & World', 3, true),
   ];
 
   return { lead, secondary, sections, updated: latest(results) };
@@ -151,27 +231,160 @@ async function tabPage(env, tab) {
       `SELECT ${COLS} FROM stories WHERE tab = ? AND section = ? AND published_at > ? ORDER BY published_at DESC LIMIT 12`
     ).bind(tab, b.section, now() - (b.days || 7) * DAY)),
   ];
-  const [mainRes, ...boxRes] = await env.DB.batch(queries);
+  const [mainRes, ...rest] = await env.DB.batch([...queries, ...profileQueries(env)]);
+  const boxRes = rest.slice(0, defs.length);
+  const profile = makeProfile(rest.slice(defs.length));
   const results = mainRes.results;
-  const main = priorityFirst(results);
-  const boxes = defs.map((b, i) => ({ title: b.title, links: b.links || null, stories: priorityFirst(boxRes[i].results) }));
+  const main = rank(results, profile);
+  const boxes = defs.map((b, i) => ({ title: b.title, links: b.links || null, stories: rank(boxRes[i].results, profile) }));
   // Lead: a story about your teams (with a photo if there is one), else the first story with a photo.
   const day = now() - DAY;
   const team = (s) => s.watch && s.published_at > day;
   const pick = [(s) => team(s) && s.image, team, (s) => s.image].map((f) => main.findIndex(f)).find((i) => i >= 0);
   const leadIdx = pick ?? 0;
   const lead = main.length ? main.splice(leadIdx, 1)[0] : null;
-  const n = Math.min(4, main.length) & ~1; // even, for the two-column grid
-  return { lead, secondary: main.slice(0, n), stories: main.slice(n, 50), boxes, updated: latest(results) };
+  const list = withTopSlots(main);
+  const n = Math.min(4, list.length) & ~1; // even, for the two-column grid
+  return { lead, secondary: list.slice(0, n), stories: list.slice(n, 50), boxes, updated: latest(results) };
 }
 
-// From the last 24 hours, stories about your teams go first, then priority sources; the rest stays newest first.
-function priorityFirst(rows) {
-  const cutoff = now() - DAY;
-  const fresh = (s) => s.published_at > cutoff;
-  const teams = (s) => s.watch && fresh(s);
-  const pri = (s) => !teams(s) && s.priority && fresh(s);
-  return [...rows.filter(teams), ...rows.filter(pri), ...rows.filter((s) => !teams(s) && !pri(s))];
+// ---------------------------------------------------------------- ranking
+const TOP_WHY = 'A top story right now. Some slots are kept for these, whatever you tap.';
+
+function profileQueries(env) {
+  return [env.DB.prepare('SELECT kind, key, score, updated_at FROM scores'), env.DB.prepare('SELECT kind, key FROM mutes')];
+}
+
+function makeProfile([scoreRes, muteRes]) {
+  const scores = new Map();
+  const t = now();
+  for (const r of scoreRes.results) scores.set(`${r.kind}:${r.key}`, decay(r.score, t - r.updated_at));
+  return { scores, mutes: new Set(muteRes.results.map((r) => `${r.kind}:${r.key}`)) };
+}
+
+function decay(score, seconds) {
+  return score * Math.pow(0.5, Math.max(0, seconds) / HALF_LIFE);
+}
+
+const splitTags = (s) => (s.tags ? s.tags.split(',').filter(Boolean) : []);
+
+// Each story's place = how new it is + how much you read its topics and outlet + your teams and priority sources.
+// Six hours of age costs one point; your interests are worth up to 2.5 points; a fresh story about your teams, 3;
+// a fresh priority-source story, 1.5. Muted outlets and off-topic stories are left out; muted topics sink to the bottom.
+function rank(rows, profile) {
+  const t = now();
+  const out = [];
+  for (const s of rows) {
+    const tags = splitTags(s);
+    if (tags.includes(OFF_TOPIC) || (s.source && profile.mutes.has(`outlet:${s.source}`))) continue;
+    const fresh = t - s.published_at < DAY;
+    const outlet = (s.source && profile.scores.get(`outlet:${s.source}`)) || 0;
+    let bestTag = null, bestTagScore = 0, tagSum = 0;
+    for (const tag of tags) {
+      const v = profile.scores.get(`tag:${tag}`) || 0;
+      tagSum += v;
+      if (v > bestTagScore) { bestTag = tag; bestTagScore = v; }
+    }
+    const mutedTag = tags.find((tag) => profile.mutes.has(`tag:${tag}`));
+    const interest = 2.5 * Math.tanh((outlet + tagSum) / 6);
+    const team = s.watch && fresh ? 3 : 0;
+    const pri = s.priority && fresh ? 1.5 : 0;
+    const value = -(t - s.published_at) / 3600 / 6 + interest + team + pri + (mutedTag ? -20 : 0);
+
+    let why;
+    if (mutedTag) why = `You asked for fewer stories about ${tagLabel(mutedTag)}.`;
+    else if (team && s.reason) why = s.reason;
+    else if (interest >= 0.6 && outlet >= bestTagScore && s.source) why = `You often read ${s.source}.`;
+    else if (interest >= 0.6 && bestTag) why = `You often read about ${tagLabel(bestTag)}.`;
+    else if (s.reason) why = s.reason;
+    else if (s.is_top) why = 'A top story today.';
+    else why = s.source ? `One of the newest stories, from ${s.source}.` : 'One of the newest stories.';
+    out.push({ ...s, why, _v: value });
+  }
+  out.sort((a, b) => b._v - a._v);
+  for (const s of out) delete s._v;
+  return out;
+}
+
+// Every 10th place goes to the newest top story not shown yet (or the newest story), whatever the scores say.
+function withTopSlots(list) {
+  const rest = [...list];
+  const out = [];
+  while (rest.length) {
+    if ((out.length + 1) % TOP_EVERY === 0) {
+      let best = -1;
+      for (let i = 0; i < rest.length; i++) {
+        const s = rest[i];
+        const better = best < 0 || (s.is_top && !rest[best].is_top) ||
+          (!!s.is_top === !!rest[best].is_top && s.published_at > rest[best].published_at);
+        if (better) best = i;
+      }
+      out.push({ ...rest.splice(best, 1)[0], why: TOP_WHY });
+    } else out.push(rest.shift());
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- taps and mutes
+async function body(request) {
+  try { return (await request.json()) || {}; } catch { return {}; }
+}
+
+function muteKey(b) {
+  const kind = b.kind === 'outlet' || b.kind === 'tag' ? b.kind : null;
+  const key = String(b.key || '').trim().slice(0, 200);
+  return kind && key ? { kind, key } : null;
+}
+
+async function logEvent(env, b) {
+  const kind = String(b.kind || '');
+  const id = String(b.id || '').slice(0, 64);
+  if (!WEIGHTS[kind] || !id) return { error: 'bad_event' };
+  const [storyRes, seenRes] = await env.DB.batch([
+    env.DB.prepare('SELECT source, tags FROM stories WHERE id = ?').bind(id),
+    env.DB.prepare('SELECT 1 AS x FROM events WHERE story_id = ? AND kind = ? LIMIT 1').bind(id, kind),
+  ]);
+  if (seenRes.results.length) return { ok: true, repeat: true }; // the same tap twice counts once
+  const story = storyRes.results[0] || {};
+  const source = String(story.source || b.source || '').slice(0, 200) || null;
+  const tags = splitTags({ tags: story.tags || (typeof b.tags === 'string' ? b.tags.slice(0, 200) : '') })
+    .filter((x) => x !== OFF_TOPIC);
+  const keys = [...(source ? [['outlet', source]] : []), ...tags.map((x) => ['tag', x])];
+  const t = now();
+  const stmts = [env.DB.prepare('INSERT INTO events (story_id, kind, outlet, tags, at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, kind, source, tags.join(',') || null, t)];
+  if (keys.length) {
+    const where = keys.map(() => '(kind = ? AND key = ?)').join(' OR ');
+    const { results } = await env.DB.prepare(`SELECT kind, key, score, updated_at FROM scores WHERE ${where}`)
+      .bind(...keys.flat()).all();
+    const old = new Map(results.map((r) => [`${r.kind}:${r.key}`, decay(r.score, t - r.updated_at)]));
+    for (const [k, key] of keys) {
+      stmts.push(env.DB.prepare('INSERT OR REPLACE INTO scores (kind, key, score, updated_at) VALUES (?, ?, ?, ?)')
+        .bind(k, key, (old.get(`${k}:${key}`) || 0) + WEIGHTS[kind], t));
+    }
+  }
+  if (Math.random() < 0.02) { // now and then, forget taps older than four months
+    stmts.push(env.DB.prepare('DELETE FROM events WHERE at < ?').bind(t - 120 * DAY));
+    stmts.push(env.DB.prepare('DELETE FROM scores WHERE updated_at < ?').bind(t - 120 * DAY)); // faded to almost nothing
+  }
+  await env.DB.batch(stmts);
+  return { ok: true };
+}
+
+async function learning(env) {
+  const [scoreRes, muteRes, countRes] = await env.DB.batch([
+    ...profileQueries(env),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM events WHERE at > ?').bind(now() - 30 * DAY),
+  ]);
+  const t = now();
+  const all = scoreRes.results.map((r) => ({ kind: r.kind, key: r.key, score: decay(r.score, t - r.updated_at) }))
+    .filter((r) => r.score >= 0.5).sort((a, b) => b.score - a.score);
+  const pick = (k) => all.filter((r) => r.kind === k).slice(0, 8)
+    .map((r) => ({ key: r.key, label: k === 'tag' ? tagLabel(r.key) : r.key, score: Math.round(r.score * 10) / 10 }));
+  return {
+    topics: pick('tag'), outlets: pick('outlet'), taps30: countRes.results[0].n,
+    mutes: muteRes.results.map((r) => ({ kind: r.kind, key: r.key, label: r.kind === 'tag' ? tagLabel(r.key) : r.key })),
+  };
 }
 
 function latest(rows) {

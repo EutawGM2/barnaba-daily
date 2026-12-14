@@ -27,6 +27,7 @@ import requests
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cloudflare import D1  # noqa: E402
 from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, TEAMS, gnews  # noqa: E402
+from tags import BATCH, MAX_CALLS, OFF, tag_stories  # noqa: E402
 
 MAX_AGE = 3 * 86400        # ignore stories older than this
 KEEP_FOR = 10 * 86400      # delete stories older than this (saved stories live in their own table)
@@ -374,6 +375,30 @@ def load_watchlists(db: D1 | None) -> dict:
     return w or DEFAULT_WATCHLISTS
 
 
+# ---------------------------------------------------------------- topic tags (Phase 3)
+def tag_new(db: D1) -> None:
+    """Give untagged stories from the last 3 days their topic tags, newest first."""
+    rows = db.query("SELECT id, title, summary, source, tab, section FROM stories WHERE tags IS NULL "
+                    "AND published_at > ? ORDER BY published_at DESC LIMIT ?", [NOW - 3 * 86400, BATCH * MAX_CALLS])
+    research = db.query("SELECT id, title, summary, source, tab, section FROM stories WHERE tags IS NULL "
+                        "AND section = 'research' ORDER BY published_at DESC LIMIT 40")
+    seen = {r["id"] for r in rows}
+    rows += [r for r in research if r["id"] not in seen]
+    if not rows:
+        print("::notice title=Topic tags::nothing new to tag")
+        return
+    found, status = tag_stories(rows)
+    items = list(found.items())
+    for i in range(0, len(items), 33):  # 3 values per story; D1 allows 100 per query
+        chunk = items[i:i + 33]
+        sql = ("UPDATE stories SET tags = CASE id " + " ".join(["WHEN ? THEN ?"] * len(chunk)) +
+               " END WHERE id IN (" + ",".join("?" * len(chunk)) + ")")
+        db.query(sql, [v for pair in chunk for v in pair] + [k for k, _ in chunk])
+    off = sum(1 for v in found.values() if v == OFF)
+    print(f"Topic tags: {status}; {off} off-topic")
+    print(f"::notice title=Topic tags::{status}; {off} marked off-topic")
+
+
 # ---------------------------------------------------------------- main
 COLUMNS = ["id", "url", "title", "title_key", "summary", "source", "source_domain", "image", "tab", "section",
            "reason", "is_top", "priority", "watch", "published_at", "fetched_at"]
@@ -433,6 +458,11 @@ def main():
     print(f"{len(stories)} unique recent stories; about your teams: {by_team}")
     print(f"::notice title=Your teams::{', '.join(f'{t}: {n}' for t, n in by_team.items())}")
     if CHECK:
+        if os.environ.get("GEMINI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY"):
+            sample = [s for s in stories if s["tab"] in ("trade", "tech")][:BATCH]
+            found, status = tag_stories(sample)
+            preview = "%0A".join(f"{found.get(s['id'], '?')} <- {s['title'][:70]}".replace("%", "%25") for s in sample[:30])
+            print(f"::notice title=Topic tags test ({status})::{preview}")
         return
 
     existing = db.query("SELECT id, title_key FROM stories WHERE published_at > ?", [NOW - 61 * 86400])
@@ -457,6 +487,7 @@ def main():
         if s["watch"]:
             db.query("UPDATE stories SET watch = ? WHERE (id = ? OR title_key = ?) AND watch IS NULL",
                      [s["watch"], s["id"], s["title_key"]])
+    tag_new(db)
     db.query("DELETE FROM stories WHERE published_at < ? AND (section IS NULL OR section != 'research')", [NOW - KEEP_FOR])
     db.query("DELETE FROM stories WHERE published_at < ? AND section = 'research'", [NOW - 60 * 86400])
     print(f"Wrote {len(new)} new stories to D1.")

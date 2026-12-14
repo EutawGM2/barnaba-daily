@@ -22,3 +22,5 @@ jobs:
       - run: python ingest/ingest.py --check
         env:
           FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          AI_ENGINE: ${{ vars.AI_ENGINE || 'gemini' }}

@@ -55,6 +55,7 @@
     store.set('bd-saved', saved);
     document.querySelectorAll(`[data-save="${CSS.escape(id)}"]`).forEach((b) => b.setAttribute('aria-pressed', String(!wasSaved)));
     toast(wasSaved ? 'Removed from Saved' : 'Saved for later');
+    if (!wasSaved) track('save', id);
     try {
       const res = wasSaved
         ? await fetch(`/api/saved/${encodeURIComponent(id)}`, { method: 'DELETE' })
@@ -87,20 +88,99 @@
     const s = stories.get(id) || saved[id];
     if (!s) return;
     if (navigator.share) {
-      try { await navigator.share({ title: s.title, url: s.url }); } catch { /* cancelled */ }
+      try { await navigator.share({ title: s.title, url: s.url }); track('share', id); } catch { /* cancelled */ }
     } else if (navigator.clipboard) {
       await navigator.clipboard.writeText(s.url);
       toast('Link copied');
+      track('share', id);
+    }
+  }
+
+  // ---------- learning from taps ----------
+  // Opens, saves and shares go to the newsroom so the feed can learn. Offline taps wait on the phone.
+  function track(kind, id) {
+    const s = stories.get(id) || saved[id] || {};
+    const ev = { kind, id, source: s.source || null, tags: s.tags || null };
+    const body = JSON.stringify(ev);
+    if (navigator.onLine && navigator.sendBeacon && navigator.sendBeacon('/api/event', body)) return;
+    const q = store.get('bd-events', []);
+    q.push(ev);
+    store.set('bd-events', q.slice(-200));
+  }
+
+  async function flushEvents() {
+    const q = store.get('bd-events', []);
+    if (!q.length || !navigator.onLine) return;
+    store.set('bd-events', []);
+    for (const ev of q) {
+      try { await fetch('/api/event', { method: 'POST', body: JSON.stringify(ev) }); } catch { /* drop it */ }
+    }
+  }
+
+  async function post(path, data) {
+    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
+    if (!res.ok) throw new Error(res.status);
+    return res.json();
+  }
+
+  const TAG_LABELS = {
+    ravens: 'the Ravens', orioles: 'the Orioles', usmnt: 'the USMNT', nfl: 'the NFL', mlb: 'MLB', nba: 'the NBA', nhl: 'the NHL',
+    ai: 'AI', tv: 'TV', 'n/a beer': 'N/A beer', 'rtd & seltzer': 'RTDs & seltzer', 'm&a': 'mergers & deals',
+    'fed & rates': 'the Fed & rates', 'etfs & investing': 'ETFs & investing', 'maryland & dc': 'Maryland & DC',
+    'white house': 'the White House', congress: 'Congress', apple: 'Apple',
+  };
+  const tagLabel = (t) => TAG_LABELS[t] || t;
+  const storyTags = (s) => (s.tags || '').split(',').filter((t) => t && t !== 'off-topic');
+
+  // The ⋯ button: why this story is here, and ways to see less like it.
+  function openSheet(id) {
+    const s = stories.get(id) || saved[id];
+    if (!s) return;
+    closeSheet();
+    const opts = [];
+    if (s.source) opts.push(`<button class="sheet-btn" data-mute-kind="outlet" data-mute-key="${esc(s.source)}">Hide stories from ${esc(s.source)}</button>`);
+    for (const t of storyTags(s)) {
+      opts.push(`<button class="sheet-btn" data-mute-kind="tag" data-mute-key="${esc(t)}">Fewer stories about ${esc(tagLabel(t))}</button>`);
+    }
+    const el = document.createElement('div');
+    el.className = 'sheet-wrap';
+    el.innerHTML = `<div class="sheet" role="dialog" aria-label="Story options">
+      <div class="sc">Why am I seeing this?</div>
+      <p>${esc(reason(s))}</p>
+      ${opts.join('')}
+      <button class="sheet-btn cancel" data-sheet-close>Cancel</button>
+    </div>`;
+    document.body.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('open'));
+  }
+
+  function closeSheet() {
+    document.querySelectorAll('.sheet-wrap').forEach((el) => el.remove());
+  }
+
+  async function mute(kind, key) {
+    closeSheet();
+    try {
+      await post('/api/mute', { kind, key });
+      toast(kind === 'outlet' ? `Hiding ${key}. Undo in Settings.` : `Fewer stories about ${tagLabel(key)}. Undo in Settings.`);
+      if (kind === 'outlet') {
+        document.querySelectorAll('article[data-source]').forEach((a) => { if (a.dataset.source === key) a.remove(); });
+      }
+      if (TABS.includes(current)) showFeed(current, { refresh: true, quiet: true });
+    } catch {
+      toast('Couldn’t reach the newsroom. Try again when online.');
     }
   }
 
   // ---------- rendering ----------
   const ICON_SAVE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>';
   const ICON_SHARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8"/></svg>';
+  const ICON_MORE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
 
   function remember(s) { if (s) stories.set(s.id, s); return s; }
 
   function reason(s) {
+    if (s.why) return s.why;
     if (s.reason) return s.reason;
     if (s.is_top) return 'A top story today.';
     return s.source ? `Latest from ${s.source}.` : '';
@@ -110,6 +190,7 @@
     return `<div class="actions">
       <button class="icon-btn small" data-save="${esc(s.id)}" aria-pressed="${!!saved[s.id]}" aria-label="Save for later">${ICON_SAVE}</button>
       <button class="icon-btn small" data-share="${esc(s.id)}" aria-label="Share">${ICON_SHARE}</button>
+      <button class="icon-btn small more-btn" data-more="${esc(s.id)}" aria-label="Why am I seeing this? and options">${ICON_MORE}</button>
     </div>`;
   }
 
@@ -118,12 +199,12 @@
   }
 
   function link(s, inner) {
-    return `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener">${inner}</a>`;
+    return `<a href="${esc(safeUrl(s.url))}" target="_blank" rel="noopener" data-open="${esc(s.id)}">${inner}</a>`;
   }
 
   function leadHtml(s, label) {
     if (!remember(s)) return '';
-    return `<article class="lead">
+    return `<article class="lead" data-source="${esc(s.source || '')}">
       ${label ? `<div class="sc label">${esc(label)}</div>` : ''}
       ${s.image ? link(s, `<img class="photo" src="${esc(safeUrl(s.image))}" alt="" loading="eager" referrerpolicy="no-referrer" onerror="this.remove()">`) : ''}
       <h2>${link(s, esc(s.title))}</h2>
@@ -137,7 +218,7 @@
     if (!list || !list.length) return '';
     return `<section class="grid" aria-label="More top stories">${list.map((s) => {
       remember(s);
-      return `<article>
+      return `<article data-source="${esc(s.source || '')}">
         ${showLabel ? `<div class="sc label">${esc(TAB_NAMES[s.tab] || '')}</div>` : ''}
         <h3>${link(s, esc(s.title))}</h3>
         <div class="meta">${byline(s)}${actions(s)}</div>
@@ -148,7 +229,7 @@
 
   function itemHtml(s, withSummary) {
     remember(s);
-    return `<article class="item">
+    return `<article class="item" data-source="${esc(s.source || '')}">
       <h3>${link(s, esc(s.title))}</h3>
       ${withSummary && s.summary ? `<p>${esc(s.summary)}</p>` : ''}
       <div class="meta">${byline(s)}${actions(s)}</div>
@@ -276,10 +357,10 @@
   }
 
   // ---------- views ----------
-  async function showFeed(tab, { refresh = false } = {}) {
+  async function showFeed(tab, { refresh = false, quiet = false } = {}) {
     const cached = store.get(`bd-feed-${tab}`, null);
     if (cached && !refresh) paint(tab, cached);
-    else if (!cached) view.innerHTML = skeleton();
+    else if (!cached && !quiet) view.innerHTML = skeleton();
     loading = true;
     try {
       const res = await fetch(`/api/feed?tab=${tab}`, { cache: refresh ? 'no-cache' : 'default' });
@@ -287,7 +368,11 @@
       const data = await res.json();
       store.set(`bd-feed-${tab}`, data);
       if (tab === 'front') await loadBriefing(refresh);
-      if (current === tab) paint(tab, data);
+      if (current === tab) {
+        const y = window.scrollY;
+        paint(tab, data);
+        if (quiet) window.scrollTo(0, y);
+      }
     } catch {
       if (current === tab) {
         if (cached) { paint(tab, cached); toast('Offline: showing the last stories loaded'); }
@@ -339,9 +424,90 @@
       <div class="setting"><h3 class="sc">App version</h3>
         <p style="margin-bottom:10px">This phone has version <b>${esc(IS_DEV ? 'test copy' : APP_VERSION)}</b>. If a tab or a new feature isn't showing up, this reloads the newest version of the app.</p>
         <button class="btn" data-update>Get the latest version</button></div>
+      <div id="learn-box" class="setting"><h3 class="sc">What the app has learned</h3><p class="muted">Loading…</p></div>
+      <div id="mute-box" class="setting"><h3 class="sc">Hidden &amp; fewer</h3><p class="muted">Loading…</p></div>
+      <div id="watch-box" class="setting"><h3 class="sc">Watchlists</h3><p class="muted">Loading…</p></div>
       <div class="setting"><h3 class="sc">Coming soon</h3>
-        <p>Watchlists, muting outlets, “learn from my taps” and line-move alerts arrive in the next phases.</p></div>
+        <p>Live scores, lines and line-move alerts arrive in the next phase.</p></div>
       <div class="colophon"><div class="pf">Barnaba Daily</div></div>`;
+    loadLearning();
+    loadWatchlists();
+  }
+
+  const offline = '<p class="muted">Can’t reach the newsroom right now. Try again when online.</p>';
+
+  async function loadLearning() {
+    let d;
+    try {
+      const res = await fetch('/api/learning', { cache: 'no-store' });
+      if (!res.ok) throw new Error(res.status);
+      d = await res.json();
+    } catch {
+      document.getElementById('learn-box')?.insertAdjacentHTML('beforeend', offline);
+      return;
+    }
+    const learn = document.getElementById('learn-box');
+    const mutes = document.getElementById('mute-box');
+    if (!learn || !mutes) return;
+    const chips = (list) => list.map((x) => `<span class="chip">${esc(x.label)}</span>`).join('');
+    learn.innerHTML = `<h3 class="sc">What the app has learned</h3>
+      <p>Stories you open count a little; saves and shares count more. Old taps fade over about a month.
+      One story in ten is a top story, whatever you tap. You've tapped <b>${d.taps30}</b> ${d.taps30 === 1 ? 'story' : 'stories'} in the last 30 days.</p>
+      ${d.topics.length ? `<div class="chip-label">Topics you read most</div><div class="chips">${chips(d.topics)}</div>` : ''}
+      ${d.outlets.length ? `<div class="chip-label">Outlets you read most</div><div class="chips">${chips(d.outlets)}</div>` : ''}
+      ${!d.topics.length && !d.outlets.length ? '<p class="muted">Nothing yet. Keep reading and the feed will start to follow your taps.</p>' : ''}
+      <button class="btn" data-reset style="margin-top:10px">Start over (forget my taps)</button>`;
+    mutes.innerHTML = `<h3 class="sc">Hidden &amp; fewer</h3>
+      ${d.mutes.length ? `<p>Tap × to bring one back.</p><div class="chips">${d.mutes.map((m) =>
+        `<span class="chip">${m.kind === 'outlet' ? 'Hidden: ' : 'Fewer: '}${esc(m.label)}
+          <button class="chip-x" data-unmute-kind="${esc(m.kind)}" data-unmute-key="${esc(m.key)}" aria-label="Bring back ${esc(m.label)}">×</button></span>`).join('')}</div>`
+        : '<p class="muted">Nothing hidden. Use the ⋯ button on any story to hide an outlet or see less of a topic.</p>'}`;
+  }
+
+  const WATCH_NAMES = [
+    ['nfl', 'NFL teams', 'a team, e.g. Washington Commanders'], ['mlb', 'MLB teams', 'a team, e.g. Washington Nationals'],
+    ['soccer', 'Soccer teams', 'a team, e.g. D.C. United'], ['holding', 'Holdings (tickers)', 'a ticker, e.g. SCHD'],
+    ['us_index', 'US indexes', 'an index, e.g. Russell 2000'], ['intl_index', 'International indexes', 'an index, e.g. CAC 40'],
+    ['supplier', 'Suppliers & brands', 'a brand or supplier'], ['distributor', 'Competing distributors', 'a distributor'],
+  ];
+
+  async function loadWatchlists() {
+    const box = document.getElementById('watch-box');
+    let lists;
+    try {
+      const res = await fetch('/api/watchlists', { cache: 'no-store' });
+      if (!res.ok) throw new Error(res.status);
+      ({ lists } = await res.json());
+    } catch {
+      box?.insertAdjacentHTML('beforeend', offline);
+      return;
+    }
+    if (!box || !document.body.contains(box)) return;
+    box.innerHTML = `<h3 class="sc">Watchlists</h3>
+      <p>The news robot searches for everything here. Changes show up within about half an hour.</p>
+      ${WATCH_NAMES.map(([kind, name, hint]) => `<div class="watch">
+        <div class="chip-label">${esc(name)}</div>
+        <div class="chips">${(lists[kind] || []).map((v) => `<span class="chip">${esc(v)}
+          <button class="chip-x" data-watch-del="${esc(kind)}" data-value="${esc(v)}" aria-label="Remove ${esc(v)}">×</button></span>`).join('')
+          || '<span class="muted">None</span>'}</div>
+        <form class="add-row" data-watch-add="${esc(kind)}">
+          <input type="text" name="value" maxlength="60" placeholder="Add ${esc(hint)}" aria-label="Add to ${esc(name)}" autocomplete="off">
+          <button class="btn" type="submit">Add</button>
+        </form></div>`).join('')}`;
+  }
+
+  async function watchChange(method, kind, value) {
+    try {
+      const res = await fetch('/api/watchlists', { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ kind, value }) });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || res.status);
+      }
+      toast(method === 'POST' ? `Added ${value}` : `Removed ${value}`);
+      loadWatchlists();
+    } catch (e) {
+      toast(String(e.message) === 'list_full' ? 'That list is full (40 at most).' : 'Couldn’t save that. Try again when online.');
+    }
   }
 
   function applyTheme(t) {
@@ -352,6 +518,7 @@
   }
 
   function route() {
+    closeSheet();
     const name = (location.hash || '#front').slice(1);
     const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) ? name : 'front';
     const changed = next !== current;
@@ -373,6 +540,28 @@
     if (save) { e.preventDefault(); toggleSave(save.dataset.save); return; }
     const sh = e.target.closest('[data-share]');
     if (sh) { e.preventDefault(); share(sh.dataset.share); return; }
+    const more = e.target.closest('[data-more]');
+    if (more) { e.preventDefault(); openSheet(more.dataset.more); return; }
+    const mu = e.target.closest('[data-mute-kind]');
+    if (mu) { mute(mu.dataset.muteKind, mu.dataset.muteKey); return; }
+    if (e.target.closest('[data-sheet-close]') || e.target.classList.contains('sheet-wrap')) { closeSheet(); return; }
+    const un = e.target.closest('[data-unmute-kind]');
+    if (un) {
+      post('/api/unmute', { kind: un.dataset.unmuteKind, key: un.dataset.unmuteKey })
+        .then(() => { toast('Brought back'); loadLearning(); TABS.forEach((t) => localStorage.removeItem(`bd-feed-${t}`)); })
+        .catch(() => toast('Couldn’t reach the newsroom. Try again when online.'));
+      return;
+    }
+    if (e.target.closest('[data-reset]')) {
+      if (!confirm('Forget every tap so far? Your saved stories, watchlists and hidden outlets stay.')) return;
+      post('/api/learning/reset', {}).then(() => { toast('Starting fresh'); loadLearning(); TABS.forEach((t) => localStorage.removeItem(`bd-feed-${t}`)); })
+        .catch(() => toast('Couldn’t reach the newsroom. Try again when online.'));
+      return;
+    }
+    const wd = e.target.closest('[data-watch-del]');
+    if (wd) { watchChange('DELETE', wd.dataset.watchDel, wd.dataset.value); return; }
+    const op = e.target.closest('a[data-open]');
+    if (op) track('open', op.dataset.open); // the link still opens as normal
     const th = e.target.closest('[data-theme-opt]');
     if (th) { applyTheme(th.dataset.themeOpt); showSettings(); return; }
     if (e.target.closest('[data-update]')) { forceUpdate(); return; }
@@ -418,8 +607,17 @@
     tracking = false;
   }, { passive: true });
 
+  document.addEventListener('submit', (e) => {
+    const f = e.target.closest('[data-watch-add]');
+    if (!f) return;
+    e.preventDefault();
+    const value = f.elements.value.value.trim();
+    if (value) watchChange('POST', f.dataset.watchAdd, value);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+
   window.addEventListener('hashchange', route);
-  window.addEventListener('online', flushSync);
+  window.addEventListener('online', () => { flushSync(); flushEvents(); });
   // Coming back to the app after a while: fetch fresh stories.
   let hiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
@@ -431,6 +629,7 @@
   if (store.get('bd-theme-v', 'system') !== 'system') applyTheme(store.get('bd-theme-v'));
   route();
   flushSync();
+  flushEvents();
 
   if ('serviceWorker' in navigator) {
     // When a new version of the app takes over, reload once so it shows right away.

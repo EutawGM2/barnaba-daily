@@ -1,0 +1,53 @@
+name: Check live data
+
+# On a work branch: uploads a test copy of the Worker (the live app is not changed) and asks it to fetch
+# scores, lines and prices once, without saving anything or sending alerts. Reports what came back.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["src/live.js", ".github/workflows/live-check.yml"]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Fill in the database and cache ids
+        run: |
+          set -euo pipefail
+          AUTH="Authorization: Bearer ${CLOUDFLARE_API_TOKEN}"
+          A="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
+          D1=$(curl -fsS -H "$AUTH" "$A/d1/database?name=barnaba-daily" | jq -r '.result[] | select(.name=="barnaba-daily") | .uuid' | head -1)
+          KV=$(curl -fsS -H "$AUTH" "$A/storage/kv/namespaces?per_page=100" | jq -r '.result[] | select(.title=="barnaba-daily-cache") | .id' | head -1)
+          sed -i "s/__D1_DATABASE_ID__/${D1}/; s/__KV_NAMESPACE_ID__/${KV}/" wrangler.toml
+      - name: Upload a test copy
+        id: up
+        run: |
+          set -o pipefail
+          npx wrangler versions upload --message "live data check" 2>&1 | tee up.log
+          URL=$(grep -oE 'https://[a-z0-9-]+-barnaba-daily\.[a-z0-9.-]+\.workers\.dev' up.log | head -1 || true)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          [ -n "$URL" ] || { echo "::warning::No preview address in the upload output"; exit 1; }
+      - name: Ask it for live data
+        env:
+          URL: ${{ steps.up.outputs.url }}
+        run: |
+          sleep 10
+          for part in nfl other markets; do
+            curl -sS --max-time 60 "$URL/api/live/check?part=$part&debug=1" -o "$part.json" -w "$part HTTP %{http_code}\n"
+            jq -c '{errors, games: ((.games // []) | length), team: [(.games // [])[] | select(.team) | .name],
+              upcoming: [(.games // [])[] | select(.state == "pre") | "\(.name) \(.detail) spread=\(.spread) open=\(.openSpread) total=\(.total) open=\(.openTotal)"][0:6],
+              indexes: [(.indexes // [])[] | "\(.name) \(.price) \(.pct)"], futures: [(.futures // [])[] | .name],
+              holdings: [(.holdings // [])[] | "\(.name) \(.price)"]}' "$part.json" > s.txt || head -c 500 "$part.json" > s.txt
+            echo "::notice title=Live $part::$(cat s.txt | sed 's/%/%25/g')"
+            echo "::notice title=Raw odds $part::$(jq -c '.raw | {details, spread, overUnder, pointSpread, total} | del(.. | .link?)' "$part.json" 2>/dev/null | head -c 1500 | sed 's/%/%25/g')"
+          done

@@ -175,6 +175,57 @@ def fallback_briefing(stories) -> dict:
     return {"top": top, "sections": sections}
 
 
+ESPN_GAME = {"nfl": "https://www.espn.com/nfl/game/_/gameId/{}", "mlb": "https://www.espn.com/mlb/game/_/gameId/{}",
+             "soccer": "https://www.espn.com/soccer/match/_/gameId/{}"}
+
+
+def fmt_spread(g: dict, v) -> str:
+    if v is None:
+        return "no line"
+    if v == 0:
+        return "pick'em"
+    return f"{g['home']['short']} {v:+g}" if v < 0 else f"{g['away']['short']} -{v:g}"
+
+
+def line_items(kv: KV | None) -> list[dict]:
+    """Today's games with a notable line move (from the Worker's live data), for the Sports Desk section."""
+    if kv is None:
+        return []
+    games = []
+    for part in ("nfl", "other"):
+        try:
+            data = kv.get(f"live:{part}") or {}
+        except Exception as ex:  # live data is a bonus; never block the briefing
+            print(f"Live data unavailable: {ex}")
+            data = {}
+        games += data.get("games") or []
+    out = []
+    for g in games:
+        start = datetime.fromtimestamp(g.get("start") or 0, NY)
+        if start.date() != TODAY.date() or g.get("state") != "pre":
+            continue
+        sp, osp, tot, otot = g.get("spread"), g.get("openSpread"), g.get("total"), g.get("openTotal")
+        moved_sp = sp is not None and osp is not None and abs(sp - osp) >= 1
+        moved_tot = tot is not None and otot is not None and abs(tot - otot) >= 1.5
+        if not (moved_sp or moved_tot or g.get("team")):
+            continue
+        bits = []
+        if sp is not None:
+            bits.append(fmt_spread(g, sp) + (f", opened {fmt_spread(g, osp)}" if moved_sp else ""))
+        if tot is not None:
+            bits.append(f"total {tot:g}" + (f", opened {otot:g}" if moved_tot else ""))
+        if not bits:
+            continue
+        text = f"{g['away']['short']} at {g['home']['short']} ({start.strftime('%-I:%M %p')}): " + "; ".join(bits) + "."
+        url = ESPN_GAME.get(g.get("league"), ESPN_GAME["nfl"]).format(g.get("espn"))
+        out.append({"text": text, "links": [{"url": url, "source": "ESPN", "title": g.get("name", "")}],
+                    "_rank": (not g.get("team"), -(abs((sp or 0) - (osp or sp or 0))))})
+    out.sort(key=lambda x: x["_rank"])
+    for x in out:
+        x.pop("_rank")
+    return out[:4]
+
+
 def main():
     kv = None if DRY else KV()
     if "--should-run" in sys.argv:
@@ -202,6 +253,12 @@ def main():
     except AIError as ex:
         print(f"::warning title=AI briefing failed; using top headlines::{str(ex)[:900].replace(chr(10), ' ')}")
         body, used, fallback, note = fallback_briefing(stories), "none", True, f"AI unavailable: {str(ex)[:200]}"
+
+    line_moves = line_items(kv)
+    if line_moves:
+        for sec in body["sections"]:
+            if sec["key"] == "sports":
+                sec["items"] += line_moves
 
     briefing = {
         "date": DATE,

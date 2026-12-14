@@ -362,12 +362,14 @@
     if (cached && !refresh) paint(tab, cached);
     else if (!cached && !quiet) view.innerHTML = skeleton();
     loading = true;
+    const liveP = STRIP_TABS.includes(tab) ? loadLive(refresh) : null;
     try {
       const res = await fetch(`/api/feed?tab=${tab}`, { cache: refresh ? 'no-cache' : 'default' });
       if (!res.ok) throw new Error(res.status);
       const data = await res.json();
       store.set(`bd-feed-${tab}`, data);
       if (tab === 'front') await loadBriefing(refresh);
+      if (liveP) await liveP;
       if (current === tab) {
         const y = window.scrollY;
         paint(tab, data);
@@ -382,7 +384,75 @@
   }
 
   function paint(tab, data) {
-    view.innerHTML = tab === 'front' ? renderFront(data) : renderTab(tab, data);
+    view.innerHTML = stripHtml(tab, store.get('bd-live', null)) + (tab === 'front' ? renderFront(data) : renderTab(tab, data));
+  }
+
+  // ---------- live strip: scores, lines, index levels, prices ----------
+  const STRIP_TABS = ['front', 'sports', 'markets'];
+
+  async function loadLive(fresh) {
+    try {
+      const res = await fetch('/api/live', { cache: fresh ? 'no-cache' : 'default' });
+      if (!res.ok) throw new Error(res.status);
+      store.set('bd-live', await res.json());
+    } catch { /* keep the last copy */ }
+  }
+
+  function fmtLine(g, s) {
+    if (s === null || s === undefined) return '';
+    if (s === 0) return 'PK';
+    return s < 0 ? `${g.home.abbr} ${s}` : `${g.away.abbr} -${s}`;
+  }
+
+  function gameCell(g) {
+    const pre = g.state === 'pre';
+    const row = (t) => `<div class="g-row"><span>${esc(t.abbr)}</span>${pre ? '' : `<b>${esc(t.score ?? '')}</b>`}</div>`;
+    const moved = g.openSpread !== null && g.openSpread !== undefined && g.spread !== g.openSpread;
+    const line = [fmtLine(g, g.spread), g.total ? `O/U ${g.total}` : ''].filter(Boolean).join(' · ');
+    return `<div class="cell${g.team ? ' mine' : ''}${g.state === 'in' ? ' live' : ''}">
+      <div class="c-top">${esc(g.league.toUpperCase())} · ${esc(pre ? new Date(g.start * 1000).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) : g.detail)}</div>
+      ${row(g.away)}${row(g.home)}
+      ${pre && line ? `<div class="c-line">${esc(line)}${moved ? `<span class="op"> (op. ${esc(fmtLine(g, g.openSpread))})</span>` : ''}</div>` : ''}
+    </div>`;
+  }
+
+  function quoteCell(q) {
+    const up = (q.change || 0) >= 0;
+    const price = q.price >= 1000 ? q.price.toLocaleString('en-US', { maximumFractionDigits: 0 }) : q.price.toFixed(2);
+    return `<div class="cell">
+      <div class="c-top">${esc(q.name)}</div>
+      <div class="q-price">${esc(price)}</div>
+      ${q.change !== null ? `<div class="q-chg ${up ? 'up' : 'down'}">${up ? '▲' : '▼'} ${esc(Math.abs(q.pct).toFixed(2))}%</div>` : ''}
+    </div>`;
+  }
+
+  function stripHtml(tab, live) {
+    if (!live || !STRIP_TABS.includes(tab)) return '';
+    const mk = live.markets || {};
+    const t = Date.now() / 1000;
+    let cells = [];
+    let label = '';
+    if (tab === 'sports') {
+      label = 'Scores & lines';
+      cells = (live.games || []).map(gameCell);
+    } else if (tab === 'markets') {
+      label = 'Markets';
+      cells = [...(mk.indexes || []), ...(mk.futures || []), ...(mk.holdings || [])].map(quoteCell);
+    } else {
+      label = 'Live';
+      // Front Page: your teams' games around today, any NFL game being played, then the main indexes and your holdings.
+      const games = (live.games || []).filter((g) => (g.team && Math.abs(g.start - t) < 2 * 86400) || (g.league === 'nfl' && g.state === 'in'));
+      cells = [...games.map(gameCell), ...(mk.indexes || []).slice(0, 4).map(quoteCell), ...(mk.holdings || []).map(quoteCell)];
+    }
+    let moves = '';
+    if (tab === 'sports' && (live.moves || []).length) {
+      moves = `<div class="openings moves"><div class="sc">Line moves</div>${live.moves.slice(0, 5).map((m) =>
+        `<div class="move"><b>${esc(m.title.replace(/^Line move · /, ''))}</b> ${esc(m.body)} <span class="muted">${esc(ago(m.at))}</span></div>`).join('')}</div>`;
+    }
+    if (!cells.length) return moves;
+    return `<section class="strip-wrap" aria-label="${esc(label)}">
+      <div class="strip-head"><span class="sc">${esc(label)}</span><span class="muted">${live.updated ? `updated ${esc(ago(live.updated))}` : ''}</span></div>
+      <div class="strip">${cells.join('')}</div></section>${moves}`;
   }
 
   async function showSaved() {
@@ -427,11 +497,109 @@
       <div id="learn-box" class="setting"><h3 class="sc">What the app has learned</h3><p class="muted">Loading…</p></div>
       <div id="mute-box" class="setting"><h3 class="sc">Hidden &amp; fewer</h3><p class="muted">Loading…</p></div>
       <div id="watch-box" class="setting"><h3 class="sc">Watchlists</h3><p class="muted">Loading…</p></div>
-      <div class="setting"><h3 class="sc">Coming soon</h3>
-        <p>Live scores, lines and line-move alerts arrive in the next phase.</p></div>
+      <div id="alert-box" class="setting"><h3 class="sc">Line-move alerts</h3><p class="muted">Loading…</p></div>
       <div class="colophon"><div class="pf">Barnaba Daily</div></div>`;
     loadLearning();
     loadWatchlists();
+    loadAlerts();
+  }
+
+  // ---------- line-move alerts (web push) ----------
+  async function pushState() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return { supported: false };
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    return { supported: true, reg, sub };
+  }
+
+  async function loadAlerts() {
+    const box = document.getElementById('alert-box');
+    let d;
+    try {
+      const res = await fetch('/api/alerts/settings', { cache: 'no-store' });
+      if (!res.ok) throw new Error(res.status);
+      d = await res.json();
+    } catch {
+      box?.insertAdjacentHTML('beforeend', offline);
+      return;
+    }
+    const st = await pushState().catch(() => ({ supported: false }));
+    if (!box || !document.body.contains(box)) return;
+    const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+    const s = d.settings;
+    const opt = (vals, cur) => vals.map((v) => `<option value="${v}"${Number(cur) === v ? ' selected' : ''}>${v} points</option>`).join('');
+    let onOff;
+    if (!st.supported) {
+      onOff = standalone ? '<p>This phone can’t receive web alerts. iPhones need iOS 16.4 or later.</p>'
+        : '<p>To get alerts, open Barnaba Daily from its Home Screen icon (Safari’s Share button → “Add to Home Screen”), then come back here.</p>';
+    } else if (st.sub && Notification.permission === 'granted') {
+      onOff = `<p>Alerts are <b>on</b> for this phone.</p>
+        <div class="btn-row"><button class="btn" data-push-test>Send a test alert</button><button class="btn" data-push-off>Turn off</button></div>`;
+    } else if (Notification.permission === 'denied') {
+      onOff = '<p>Alerts are blocked for Barnaba Daily. Turn them on in the iPhone Settings app → Notifications → Barnaba Daily.</p>';
+    } else {
+      onOff = '<p>Get a notification when a betting line moves a lot before kickoff.</p><button class="btn" data-push-on>Turn on alerts</button>';
+    }
+    box.innerHTML = `<h3 class="sc">Line-move alerts</h3>
+      ${onOff}
+      <p style="margin-top:10px">Lines are checked every 15 minutes on game days and double-checked with other sportsbooks before an alert goes out.</p>
+      <label class="field"><span>Alert when the spread moves</span><select data-alert="spread">${opt([1, 1.5, 2, 2.5, 3], s.spread)}</select></label>
+      <label class="field"><span>Alert when the total moves</span><select data-alert="total">${opt([1, 1.5, 2, 2.5, 3, 4], s.total)}</select></label>
+      <label class="field"><span>NFL spread crosses 3 or 7</span><input type="checkbox" data-alert="keys"${s.keys ? ' checked' : ''}></label>
+      <label class="field"><span>NFL games</span><select data-alert="nfl">
+        ${[['all', 'Every game'], ['teams', 'Just my teams'], ['off', 'None']].map(([v, n]) => `<option value="${v}"${s.nfl === v ? ' selected' : ''}>${n}</option>`).join('')}
+      </select></label>
+      <label class="field"><span>My MLB teams’ games</span><input type="checkbox" data-alert="mlb"${s.mlb ? ' checked' : ''}></label>`;
+  }
+
+  async function pushOn() {
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { toast('Alerts not allowed'); loadAlerts(); return; }
+      const { key } = await (await fetch('/api/push/key')).json();
+      if (!key) { toast('Alerts aren’t set up at the newsroom yet'); return; }
+      const st = await pushState();
+      const sub = st.sub || await st.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlKey(key) });
+      await post('/api/push/subscribe', sub.toJSON());
+      toast('Alerts are on');
+    } catch (e) {
+      toast('Couldn’t turn on alerts. Try again.');
+    }
+    loadAlerts();
+  }
+
+  async function pushOff() {
+    try {
+      const st = await pushState();
+      if (st.sub) {
+        await post('/api/push/unsubscribe', { endpoint: st.sub.endpoint }).catch(() => {});
+        await st.sub.unsubscribe();
+      }
+      toast('Alerts are off for this phone');
+    } catch { toast('Couldn’t turn off alerts. Try again.'); }
+    loadAlerts();
+  }
+
+  async function pushTest() {
+    try {
+      const st = await pushState();
+      if (!st.sub) return;
+      // Re-send the subscription first, in case the newsroom forgot this phone.
+      await post('/api/push/subscribe', st.sub.toJSON());
+      const r = await post('/api/push/test', { endpoint: st.sub.endpoint });
+      toast(r.ok ? 'Test alert sent' : 'The test alert didn’t go through');
+    } catch { toast('The test alert didn’t go through'); }
+  }
+
+  function urlKey(b64) {
+    const s = atob(b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4));
+    return Uint8Array.from(s, (c) => c.charCodeAt(0));
+  }
+
+  async function saveAlertSetting(el) {
+    const k = el.dataset.alert;
+    const v = el.type === 'checkbox' ? el.checked : (k === 'nfl' ? el.value : Number(el.value));
+    try { await post('/api/alerts/settings', { [k]: v }); toast('Saved'); } catch { toast('Couldn’t save. Try again when online.'); }
   }
 
   const offline = '<p class="muted">Can’t reach the newsroom right now. Try again when online.</p>';
@@ -558,6 +726,9 @@
         .catch(() => toast('Couldn’t reach the newsroom. Try again when online.'));
       return;
     }
+    if (e.target.closest('[data-push-on]')) { pushOn(); return; }
+    if (e.target.closest('[data-push-off]')) { pushOff(); return; }
+    if (e.target.closest('[data-push-test]')) { pushTest(); return; }
     const wd = e.target.closest('[data-watch-del]');
     if (wd) { watchChange('DELETE', wd.dataset.watchDel, wd.dataset.value); return; }
     const op = e.target.closest('a[data-open]');
@@ -578,7 +749,7 @@
   document.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-    tracking = !e.target.closest('.tabs');
+    tracking = !e.target.closest('.tabs, .strip');
     pulling = window.scrollY <= 0;
     pullDist = 0;
   }, { passive: true });
@@ -615,6 +786,10 @@
     if (value) watchChange('POST', f.dataset.watchAdd, value);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+  document.addEventListener('change', (e) => {
+    const el = e.target.closest('[data-alert]');
+    if (el) saveAlertSetting(el);
+  });
 
   window.addEventListener('hashchange', route);
   window.addEventListener('online', () => { flushSync(); flushEvents(); });

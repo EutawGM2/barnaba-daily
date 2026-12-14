@@ -4,6 +4,7 @@ import { ALERT_DEFAULTS, alertSettings, runCron, runPart } from './live.js';
 import { sendPush } from './push.js';
 import { makeReader } from './reader.js';
 import { handleEmail } from './newsletters.js';
+import { getPlace, searchPlaces, setPlace } from './weather.js';
 
 const TABS = ['sports', 'film', 'tech', 'markets', 'trade', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
@@ -64,7 +65,7 @@ export default {
 };
 
 const PUSH_HOSTS = /(^|\.)(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)$/;
-const LIVE_PARTS = ['nfl', 'other', 'markets'];
+const LIVE_PARTS = ['nfl', 'other', 'markets', 'weather'];
 
 async function route(request, env, url, ctx) {
   const path = url.pathname;
@@ -78,13 +79,13 @@ async function route(request, env, url, ctx) {
   }
 
   if (path === '/api/live' && method === 'GET') {
-    const [nfl, other, mk, recent] = await Promise.all([
+    const [nfl, other, mk, weather, recent] = await Promise.all([
       ...LIVE_PARTS.map((p) => env.CACHE.get(`live:${p}`, 'json')),
       env.DB.prepare('SELECT title, body, at FROM alerts WHERE at > ? ORDER BY at DESC LIMIT 10').bind(now() - 2 * DAY).all(),
     ]);
     const games = [...((other && other.games) || []), ...((nfl && nfl.games) || [])];
     return json({
-      games, markets: mk || null, moves: recent.results,
+      games, markets: mk || null, weather: weather || null, moves: recent.results,
       updated: Math.max((nfl && nfl.updated) || 0, (other && other.updated) || 0, (mk && mk.updated) || 0) || null,
     }, 200, 60);
   }
@@ -94,6 +95,21 @@ async function route(request, env, url, ctx) {
     const part = url.searchParams.get('part') || 'nfl';
     if (!LIVE_PARTS.includes(part)) return json({ error: 'bad_part' }, 400);
     return json(await runPart(env, part, { dryRun: true, debug: url.searchParams.has('debug') }));
+  }
+
+  if (path === '/api/weather/place' && method === 'GET') return json({ place: await getPlace(env) });
+
+  if (path === '/api/weather/places' && method === 'GET') {
+    const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
+    if (q.length < 2) return json({ places: [] });
+    return json({ places: await searchPlaces(q) }, 200, 3600);
+  }
+
+  if (path === '/api/weather/place' && method === 'POST') {
+    const place = await setPlace(env, await body(request));
+    if (!place) return json({ error: 'bad_place' }, 400);
+    const weather = await runPart(env, 'weather'); // refresh now, so the Front Page shows the new place
+    return json({ place, weather });
   }
 
   if (path === '/api/push/key' && method === 'GET') return json({ key: env.VAPID_PUBLIC_KEY || null }, 200, 300);

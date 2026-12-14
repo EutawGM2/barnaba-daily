@@ -2,9 +2,10 @@
 // The Worker's one cron trigger runs every 5 minutes and does one job per run, so each run stays small:
 //   :00, :15, :30, :45  NFL scores and lines (and line-move alerts)
 //   :05, :20, :35, :50  your other teams (MLB, soccer) and MLB lines
-//   :10, :25, :40, :55  index levels, futures and your holdings
+//   :10, :25, :40, :55  index levels, futures and your holdings (and the weather at :10 and :40)
 // It also starts the GitHub jobs (news every 30 minutes, the briefing at 5:30 AM, openings at 3:40 AM) on time.
 import { pushAll } from './push.js';
+import { getWeather } from './weather.js';
 
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports';
 const UA = { 'user-agent': 'BarnabaDaily/1.0 (personal news app)' };
@@ -32,19 +33,22 @@ export async function runCron(env, scheduledTime) {
   if (slot === 0) jobs.push(runPart(env, 'nfl'));
   if (slot === 1) jobs.push(runPart(env, 'other'));
   if (slot === 2) jobs.push(runPart(env, 'markets'));
+  if (slot === 2 && d.getUTCMinutes() % 30 === 10) jobs.push(runPart(env, 'weather'));
   const results = await Promise.allSettled(jobs);
   for (const r of results) if (r.status === 'rejected') console.log('cron job failed', r.reason && r.reason.stack);
 }
 
 // Fetches one part of the strip, saves it if it changed, and (for sports) checks the lines.
 export async function runPart(env, part, { dryRun = false, debug = false } = {}) {
-  const w = await watchlists(env);
   let data;
-  if (part === 'markets') data = await markets(env, w);
-  else data = await sports(env, part, w, debug);
+  if (part === 'weather') data = await getWeather(env);
+  else {
+    const w = await watchlists(env);
+    data = part === 'markets' ? await markets(env, w) : await sports(env, part, w, debug);
+  }
   data.updated = now();
   let alerts = null;
-  if (part !== 'markets' && !dryRun) alerts = await checkLines(env, data.games);
+  if ((part === 'nfl' || part === 'other') && !dryRun) alerts = await checkLines(env, data.games);
   if (!dryRun) {
     const { raw, ...save } = data;
     const old = await env.CACHE.get(`live:${part}`);
@@ -54,7 +58,7 @@ export async function runPart(env, part, { dryRun = false, debug = false } = {})
       await env.CACHE.put(`live:${part}`, JSON.stringify(save));
     }
   }
-  return { ...data, alerts };
+  return { ...data, ...(alerts ? { lineCheck: alerts } : {}) };
 }
 
 async function watchlists(env) {

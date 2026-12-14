@@ -342,6 +342,7 @@
     const items = (list) => list.map((t) => `<li>${esc(t.text)} <span class="src">${sourcesHtml(t.links)}</span></li>`).join('');
     return `<h2 class="page-title">The Morning Briefing</h2>
       <div class="brief-dateline"><span>${esc(b.dateline || '')}</span><span class="edition">${esc(b.edition || '')}</span></div>
+      ${b.weather ? `<p class="brief-wx"><span class="sc">Weather</span> ${esc(b.weather)}</p>` : ''}
       ${b.fallback ? '<p class="note">The AI summary wasn’t available this morning, so here are the top headlines.</p>' : ''}
       ${(b.top || []).length ? `<section class="brief-sec"><h3 class="sc label">Top line</h3><ol class="brief-top">${items(b.top)}</ol></section>` : ''}
       ${(b.sections || []).filter((sec) => sec.items.length).map((sec) => `<section class="brief-sec">
@@ -452,7 +453,53 @@
   }
 
   function paint(tab, data) {
-    view.innerHTML = stripHtml(tab, store.get('bd-live', null)) + (tab === 'front' ? renderFront(data) : renderTab(tab, data));
+    const live = store.get('bd-live', null);
+    view.innerHTML = (tab === 'front' ? weatherHtml(live && live.weather) : '') + stripHtml(tab, live) +
+      (tab === 'front' ? renderFront(data) : renderTab(tab, data));
+  }
+
+  // ---------- weather ----------
+  function wxGlyph(code, day = true) {
+    const t = (c) => c + '\uFE0E'; // plain (newspaper) symbols, not color emoji
+    if (code === 0 || code === 1) return day ? t('☀') : t('☾');
+    if (code === 2) return day ? t('⛅') : t('☁');
+    if (code === 3 || code === 45 || code === 48) return t('☁');
+    if (code >= 71 && code <= 77 || code === 85 || code === 86) return t('❄');
+    if (code >= 95) return t('⚡');
+    if (code >= 51) return t('☂');
+    return '';
+  }
+
+  function hourLabel(iso) {
+    const h = Number(String(iso).slice(11, 13));
+    return h === 0 ? '12 AM' : h === 12 ? 'Noon' : h < 12 ? `${h} AM` : `${h - 12} PM`;
+  }
+
+  function dayLabel(date) {
+    return new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
+  }
+
+  function weatherHtml(w) {
+    if (!w || !w.current || w.current.temp === null) return '';
+    const c = w.current;
+    const today = (w.days || [])[0] || {};
+    const alerts = (w.alerts || []).map((a) => `<div class="wx-alert">⚠\uFE0E ${esc(a.event)}${a.ends ? ` until ${esc(new Date(a.ends).toLocaleString('en-US',
+      { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }))}` : ''}</div>`).join('');
+    const cell = (label, glyph, main, sub) => `<div class="wx-cell"><div class="wx-l">${esc(label)}</div><div class="wx-g">${glyph}</div>
+      <div class="wx-m">${esc(main)}</div>${sub ? `<div class="wx-s">${esc(sub)}</div>` : ''}</div>`;
+    const hours = (w.hours || []).map((h) => cell(hourLabel(h.time), wxGlyph(h.code, h.day), `${h.temp}°`, h.pop ? `${h.pop}%` : ''));
+    const days = (w.days || []).slice(1, 4).map((d) => cell(dayLabel(d.date), wxGlyph(d.code), `${d.hi}° / ${d.lo}°`, d.pop ? `${d.pop}%` : ''));
+    return `<section class="weather" aria-label="Weather">
+      <div class="wx-head"><span class="sc">Weather · ${esc(w.place || '')}</span><a class="more" href="#settings">Change</a></div>
+      <div class="wx-now">
+        <div class="wx-temp">${wxGlyph(c.code, c.day)}<span>${esc(c.temp)}°</span></div>
+        <div class="wx-desc"><b>${esc(c.text)}</b>, feels like ${esc(c.feels)}°<br>
+          High ${esc(today.hi)}° · Low ${esc(today.lo)}°${today.pop ? ` · ${esc(today.pop)}% chance of rain` : ''}${c.wind ? ` · Wind ${esc(c.wind)} mph` : ''}</div>
+      </div>
+      ${alerts}
+      ${hours.length ? `<div class="wx-grid">${hours.join('')}</div>` : ''}
+      ${days.length ? `<div class="wx-grid wx-days">${days.join('')}</div>` : ''}
+    </section>`;
   }
 
   // ---------- live strip: scores, lines, index levels, prices ----------
@@ -555,6 +602,7 @@
         <div class="seg" role="group" aria-label="Appearance">
           ${['system', 'light', 'dark'].map((t) => `<button data-theme-opt="${t}" aria-pressed="${t === theme}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
         </div></div>
+      <div id="wx-box" class="setting"><h3 class="sc">Weather location</h3><p class="muted">Loading…</p></div>
       <div id="alert-box" class="setting"><h3 class="sc">Line-move alerts</h3><p class="muted">Loading…</p></div>
       ${standalone ? '' : `<div class="setting"><h3 class="sc">Add to Home Screen</h3>
         <p>In Safari, tap the Share button, then “Add to Home Screen”. Barnaba Daily then opens full screen like an app.</p></div>`}
@@ -572,6 +620,45 @@
     loadLearning();
     loadWatchlists();
     loadAlerts();
+    loadWeatherPlace();
+  }
+
+  async function loadWeatherPlace(results) {
+    const box = document.getElementById('wx-box');
+    if (!box) return;
+    let place = null;
+    try { ({ place } = await (await fetch('/api/weather/place', { cache: 'no-store' })).json()); } catch { /* offline */ }
+    if (!document.body.contains(box)) return;
+    box.innerHTML = `<h3 class="sc">Weather location</h3>
+      <p>The Front Page shows the weather for <b>${esc(place ? place.name : '…')}</b>.</p>
+      <form class="add-row" data-wx-search>
+        <input type="text" name="q" maxlength="80" placeholder="Search a town or ZIP code" aria-label="Search for a weather location" autocomplete="off">
+        <button class="btn" type="submit">Search</button>
+      </form>
+      ${results ? (results.length ? `<div class="wx-results">${results.map((r, i) =>
+        `<button class="sheet-btn" data-wx-pick="${i}">${esc(r.name)}<span class="muted"> · ${esc(r.detail)}</span></button>`).join('')}</div>`
+        : '<p class="muted" style="margin-top:8px">No places found. Try a ZIP code or “City, State”.</p>') : ''}`;
+    loadWeatherPlace.results = results || [];
+  }
+
+  async function searchWeather(q) {
+    try {
+      const { places } = await (await fetch(`/api/weather/places?q=${encodeURIComponent(q)}`)).json();
+      loadWeatherPlace(places);
+    } catch { toast('Couldn’t search right now. Try again when online.'); }
+  }
+
+  async function pickWeather(i) {
+    const p = (loadWeatherPlace.results || [])[i];
+    if (!p) return;
+    try {
+      const r = await post('/api/weather/place', p);
+      const live = store.get('bd-live', null) || {};
+      live.weather = r.weather;
+      store.set('bd-live', live);
+      toast(`Weather now shows ${p.name}`);
+      loadWeatherPlace();
+    } catch { toast('Couldn’t save that. Try again when online.'); }
   }
 
   // ---------- line-move alerts (web push) ----------
@@ -797,6 +884,8 @@
         .catch(() => toast('Couldn’t reach the newsroom. Try again when online.'));
       return;
     }
+    const wp = e.target.closest('[data-wx-pick]');
+    if (wp) { pickWeather(Number(wp.dataset.wxPick)); return; }
     if (e.target.closest('[data-push-on]')) { pushOn(); return; }
     if (e.target.closest('[data-push-off]')) { pushOff(); return; }
     if (e.target.closest('[data-push-test]')) { pushTest(); return; }
@@ -820,7 +909,7 @@
   document.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-    tracking = !e.target.closest('.tabs, .strip');
+    tracking = !e.target.closest('.tabs, .strip, .wx-grid');
     pulling = window.scrollY <= 0;
     pullDist = 0;
   }, { passive: true });
@@ -850,6 +939,13 @@
   }, { passive: true });
 
   document.addEventListener('submit', (e) => {
+    const wx = e.target.closest('[data-wx-search]');
+    if (wx) {
+      e.preventDefault();
+      const q = wx.elements.q.value.trim();
+      if (q.length >= 2) searchWeather(q);
+      return;
+    }
     const f = e.target.closest('[data-watch-add]');
     if (!f) return;
     e.preventDefault();

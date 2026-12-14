@@ -45,9 +45,9 @@ jobs:
           for part in nfl other markets; do
             curl -sS --max-time 60 "$URL/api/live/check?part=$part&debug=1" -o "$part.json" -w "$part HTTP %{http_code}\n"
             jq -c '{errors, games: ((.games // []) | length), team: [(.games // [])[] | select(.team) | .name],
-              sample: ((.games // [])[0] | if . then {name, state, detail, spread, openSpread, total, openTotal, book} else null end),
+              upcoming: [(.games // [])[] | select(.state == "pre") | "\(.name) \(.detail) spread=\(.spread) open=\(.openSpread) total=\(.total) open=\(.openTotal)"][0:6],
               indexes: [(.indexes // [])[] | "\(.name) \(.price) \(.pct)"], futures: [(.futures // [])[] | .name],
               holdings: [(.holdings // [])[] | "\(.name) \(.price)"]}' "$part.json" > s.txt || head -c 500 "$part.json" > s.txt
             echo "::notice title=Live $part::$(cat s.txt | sed 's/%/%25/g')"
-            echo "::notice title=Raw odds $part::$(jq -c '.raw' "$part.json" 2>/dev/null | head -c 1500 | sed 's/%/%25/g')"
+            echo "::notice title=Raw odds $part::$(jq -c '.raw | {details, spread, overUnder, pointSpread, total} | del(.. | .link?)' "$part.json" 2>/dev/null | head -c 1500 | sed 's/%/%25/g')"
           done

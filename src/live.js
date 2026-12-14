@@ -143,9 +143,9 @@ async function sports(env, part, w, debug) {
     if (r.status === 'rejected') { errors.push(`${league}: ${r.reason && r.reason.message}`); return; }
     for (const e of r.value.events || []) {
       const g = parseEvent(e, league, isTeam);
-      // NFL: the whole week. Other sports: only your teams' games.
-      if (g && (league === 'nfl' || g.team)) games.push(g);
-      if (debug && !raw && e.competitions?.[0]?.odds) raw = e.competitions[0].odds[0];
+      // NFL: the whole week. Other sports: only your teams' games. Nothing older than 3 days.
+      if (g && (league === 'nfl' || g.team) && g.start > now() - 3 * DAY && g.start < now() + 8 * DAY) games.push(g);
+      if (debug && !raw && e.status?.type?.state === 'pre' && e.competitions?.[0]?.odds) raw = e.competitions[0].odds[0];
     }
   });
   games.sort((a, b) => (b.team - a.team) || (a.start - b.start));

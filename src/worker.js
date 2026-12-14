@@ -1,0 +1,133 @@
+// Barnaba Daily Worker: a small JSON API. Static files (the app) are served from public/.
+// Keep handlers light: the free plan allows 10 ms of CPU per request.
+
+const TABS = ['world', 'trade', 'sports', 'markets'];
+const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, published_at';
+const DAY = 86400;
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    try {
+      return await route(request, env, url);
+    } catch (err) {
+      console.error(err);
+      return json({ error: 'server_error' }, 500);
+    }
+  },
+};
+
+async function route(request, env, url) {
+  const path = url.pathname;
+  const method = request.method;
+
+  if (path === '/api/feed' && method === 'GET') {
+    const tab = url.searchParams.get('tab') || 'front';
+    if (tab === 'front') return json(await frontPage(env), 200, 60);
+    if (!TABS.includes(tab)) return json({ error: 'unknown_tab' }, 400);
+    return json(await tabPage(env, tab), 200, 60);
+  }
+
+  if (path === '/api/saved' && method === 'GET') {
+    const { results } = await env.DB.prepare(
+      'SELECT story_id AS id, url, title, summary, source, image, tab, published_at, saved_at FROM saves ORDER BY saved_at DESC LIMIT 200'
+    ).all();
+    return json({ stories: results });
+  }
+
+  if (path === '/api/saved' && method === 'POST') {
+    const s = await request.json();
+    if (!s || !s.id || !s.url || !s.title || !/^https?:\/\//.test(s.url)) return json({ error: 'bad_story' }, 400);
+    await env.DB.prepare(
+      `INSERT INTO saves (story_id, url, title, summary, source, image, tab, published_at, saved_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(story_id) DO NOTHING`
+    ).bind(
+      String(s.id).slice(0, 64), s.url.slice(0, 2000), String(s.title).slice(0, 500),
+      s.summary ? String(s.summary).slice(0, 1000) : null, s.source ? String(s.source).slice(0, 200) : null,
+      s.image && /^https?:\/\//.test(s.image) ? s.image.slice(0, 2000) : null,
+      s.tab ? String(s.tab).slice(0, 20) : null, Number(s.published_at) || null, Math.floor(Date.now() / 1000)
+    ).run();
+    return json({ ok: true });
+  }
+
+  const del = path.match(/^\/api\/saved\/([\w-]{1,64})$/);
+  if (del && method === 'DELETE') {
+    await env.DB.prepare('DELETE FROM saves WHERE story_id = ?').bind(del[1]).run();
+    return json({ ok: true });
+  }
+
+  return json({ error: 'not_found' }, 404);
+}
+
+// Front Page: lead story, four secondary stories (one per desk), then short desk sections.
+async function frontPage(env) {
+  const since = now() - 2 * DAY;
+  const { results } = await env.DB.prepare(
+    `SELECT ${COLS} FROM stories WHERE published_at > ? ORDER BY published_at DESC LIMIT 400`
+  ).bind(since).all();
+
+  const used = new Set();
+  const take = (pred, n) => {
+    const out = [];
+    for (const s of results) {
+      if (out.length >= n) break;
+      if (!used.has(s.id) && pred(s)) { used.add(s.id); out.push(s); }
+    }
+    return out;
+  };
+
+  const fresh = now() - 12 * 3600;
+  const lead =
+    take((s) => s.tab === 'world' && s.is_top && s.image && s.published_at > fresh, 1)[0] ||
+    take((s) => s.tab === 'world' && s.image, 1)[0] ||
+    take((s) => s.tab === 'world', 1)[0] || null;
+
+  const secondary = [];
+  for (const t of ['trade', 'sports', 'markets', 'world']) {
+    const s = take((x) => x.tab === t && x.section !== 'openings', 1)[0];
+    if (s) secondary.push(s);
+  }
+  if (secondary.length % 2) used.delete(secondary.pop().id); // keep the two-column grid even
+
+  const sections = [
+    { tab: 'world', title: 'Nation & World', stories: take((s) => s.tab === 'world', 4) },
+    { tab: 'trade', title: 'The Trade', stories: take((s) => s.tab === 'trade' && s.section !== 'openings', 3),
+      openings: take((s) => s.section === 'openings', 3) },
+    { tab: 'sports', title: 'Sports Desk', stories: take((s) => s.tab === 'sports', 3) },
+    { tab: 'markets', title: 'Markets', stories: take((s) => s.tab === 'markets', 3) },
+  ];
+
+  return { lead, secondary, sections, updated: latest(results) };
+}
+
+async function tabPage(env, tab) {
+  const since = now() - 3 * DAY;
+  const { results } = await env.DB.prepare(
+    `SELECT ${COLS} FROM stories WHERE tab = ? AND published_at > ? ORDER BY published_at DESC LIMIT 80`
+  ).bind(tab, since).all();
+  const main = results.filter((s) => s.section !== 'openings');
+  const openings = results.filter((s) => s.section === 'openings').slice(0, 12);
+  const leadIdx = Math.max(0, main.findIndex((s) => s.image));
+  const lead = main.length ? main.splice(leadIdx, 1)[0] : null;
+  const n = Math.min(4, main.length) & ~1; // even, for the two-column grid
+  return { lead, secondary: main.slice(0, n), stories: main.slice(n, 50), openings, updated: latest(results) };
+}
+
+function latest(rows) {
+  return rows.reduce((m, s) => Math.max(m, s.published_at || 0), 0) || null;
+}
+
+function now() {
+  return Math.floor(Date.now() / 1000);
+}
+
+function json(data, status = 200, maxAge = 0) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': maxAge ? `public, max-age=${maxAge}` : 'no-store',
+    },
+  });
+}

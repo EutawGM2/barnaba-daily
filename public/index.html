@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Barnaba Daily</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Barnaba Daily">
+<meta name="theme-color" content="#F6F1E6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15140F" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/app.css">
+<script>try{var t=localStorage.getItem('bd-theme');if(t&&t!=='system')document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body>
+<div id="ptr" aria-hidden="true"><span>Pull to refresh</span></div>
+<header class="masthead">
+  <div class="mast-row">
+    <a href="#saved" class="icon-btn" aria-label="Saved stories"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></a>
+    <span class="sc muted vol">Vol. I</span>
+    <a href="#settings" class="icon-btn" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg></a>
+  </div>
+  <h1 class="title"><a href="#front">Barnaba Daily</a></h1>
+  <div class="double-rule"></div>
+  <div class="dateline"><span id="date"></span><span class="edition">6:00 AM Edition</span></div>
+</header>
+<nav class="tabs" id="tabs" aria-label="Sections">
+  <a href="#front" data-tab="front" class="sc">Front Page</a>
+  <a href="#world" data-tab="world" class="sc">Nation &amp; World</a>
+  <a href="#trade" data-tab="trade" class="sc">The Trade</a>
+  <a href="#sports" data-tab="sports" class="sc">Sports Desk</a>
+  <a href="#markets" data-tab="markets" class="sc">Markets</a>
+</nav>
+<main id="view" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js" defer></script>
+</body>
+</html>

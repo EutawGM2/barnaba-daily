@@ -1,0 +1,18 @@
+# Barnaba Daily: one Worker that serves the app (public/) and a small JSON API (src/worker.js).
+name = "barnaba-daily"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "barnaba-daily"
+# The deploy workflow fills this in (it finds or creates the database first).
+database_id = "__D1_DATABASE_ID__"
+migrations_dir = "migrations"

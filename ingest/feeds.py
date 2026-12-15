@@ -119,7 +119,7 @@ FEEDS = [
     ]],
     gnews('(restaurant OR bar OR brewery OR taproom) (opening OR "now open" OR "opens") (Baltimore OR Annapolis)', "trade",
           "GN openings Baltimore/Annapolis", section="openings", reason="New openings near Baltimore and Annapolis."),
-    gnews('(restaurant OR bar OR brewery OR taproom) (opening OR "now open" OR "opens") ("Washington DC" OR "D.C.")', "trade",
+    gnews('(restaurant OR bar OR brewery OR taproom) (opening OR "now open" OR "opens") ("Washington DC" OR "DC")', "trade",
           "GN openings DC", section="openings", reason="New openings in DC."),
     gnews('(restaurant OR bar OR brewery OR taproom) (opening OR "now open" OR "opens") (Wilmington OR Delaware)', "trade",
           "GN openings Delaware", section="openings", reason="New openings in Delaware."),
@@ -300,8 +300,9 @@ FEEDS += [
 # ---------- The Trade: market watch for MD, DC and DE, and supplier opportunities ----------
 # Market watch (section "market") feeds the dashboard's Market Intelligence and Risk Monitor; opportunity searches
 # (section "opps") feed the Opportunities page. The AI sorts and scores them (see trade_desk.py).
-MKT = '(Maryland OR Baltimore OR Annapolis OR "Washington DC" OR "D.C." OR Delaware OR Wilmington OR Rehoboth)'
-MID = '(Maryland OR Virginia OR Pennsylvania OR Delaware OR "New Jersey" OR "Washington, D.C." OR "Mid-Atlantic" OR "West Virginia")'
+# Google ignores the date limit when a search includes "D.C." (with periods), so these say "Washington DC".
+MKT = '(Maryland OR Baltimore OR Annapolis OR "Washington DC" OR Delaware OR Wilmington OR Rehoboth)'
+MID = '(Maryland OR Virginia OR Pennsylvania OR Delaware OR "New Jersey" OR "Washington DC" OR "Mid-Atlantic" OR "West Virginia")'
 BEV = '(beer OR brewery OR seltzer OR cocktail OR "non-alcoholic" OR cider OR spirits OR RTD)'
 
 
@@ -328,7 +329,7 @@ FEEDS += [
     market(f'("beer festival" OR "beer fest" OR "brew fest" OR "wine festival" OR "craft beer week") {MKT}', "GN mkt festivals", days=14),
     market(f'(tourism OR visitors) (record OR forecast OR projections OR expected OR spending) {MKT}', "GN mkt tourism", days=14),
     market('(Preakness OR "Army-Navy" OR "World Cup" OR "Sail Baltimore" OR "Fleet Week" OR "Commanders" OR "Final Four" OR "All-Star") (Baltimore OR Annapolis OR "Washington DC") crowd OR visitors OR economic', "GN mkt big events", days=7),
-    market('(beer OR wine OR alcohol) (distribution OR "franchise law" OR "three-tier" OR delivery OR "self-distribution" OR "chain store") (bill OR law OR regulation OR legislature) (Maryland OR Delaware OR "D.C. Council")', "GN mkt distribution law", days=7),
+    market('(beer OR wine OR alcohol) (distribution OR "franchise law" OR "three-tier" OR delivery OR "self-distribution" OR "chain store") (bill OR law OR regulation OR legislature) (Maryland OR Delaware OR "DC Council")', "GN mkt distribution law", days=7),
 
     opp(f'{BEV} ("expands distribution" OR "expanding distribution" OR "now available in" OR "launches in" OR "enters") {MID}', "GN opps Mid-Atlantic"),
     opp(f'("seeking distribution" OR "looking for distributors" OR "seeking distributors" OR "distributor partners" OR "open territories") {BEV}', "GN opps seeking", days=14),

@@ -193,6 +193,110 @@ FEEDS += [
     site("Letterboxd Journal", "https://letterboxd.com/journal/rss/", "film", "letterboxd.com/journal", section="streaming"),
 ]
 
+# ---------- Local: Severna Park & Maryland ----------
+# Sites that turn robot readers away (Eye On Annapolis, the Capital Gazette, the Severna Park Voice) are read
+# through Google News: headlines only, linking out to the outlet.
+NEAR_HOME = r"\b(Severna Park|Arnold|Millersville|Pasadena|Broadneck|Benfield|Magothy|Lake Shore|Cape St\.? Claire|Glen Burnie)\b"
+NEAR_REASON = "Near home."
+LOCAL = "local"
+FEEDS += [
+    {"name": "Patch Severna Park", "url": "https://patch.com/feeds/aol/maryland/severnapark", "tab": LOCAL, "source": "Patch"},
+    {"name": "Patch Baltimore", "url": "https://patch.com/feeds/aol/maryland/baltimore", "tab": LOCAL, "source": "Patch"},
+    {"name": "Baltimore Banner local", "url": "https://www.thebanner.com/arc/outboundfeeds/rss/?outputType=xml", "tab": LOCAL,
+     "source": "The Baltimore Banner", "exclude": [r"Ravens|Orioles|O's|Terps"]},
+    {"name": "WBAL-TV", "url": "https://www.wbaltv.com/topstories-rss", "tab": LOCAL, "source": "WBAL-TV"},
+    {"name": "WJZ", "url": "https://www.cbsnews.com/baltimore/latest/rss/main", "tab": LOCAL, "source": "WJZ", "exclude": [r"Ravens|Orioles"]},
+    {"name": "WMAR", "url": "https://www.wmar2news.com/index.rss", "tab": LOCAL, "source": "WMAR-2"},
+    site("Baltimore Fishbowl", "https://baltimorefishbowl.com/feed/", LOCAL, "baltimorefishbowl.com"),
+    site("Maryland Matters", "https://marylandmatters.org/feed/", LOCAL, "marylandmatters.org"),
+    {"name": "City of Annapolis", "url": "https://www.annapolis.gov/RSSFeed.aspx?ModID=1&CID=All-newsflash.xml", "tab": LOCAL,
+     "source": "City of Annapolis", "max_age_days": 7, "reason": "News from the City of Annapolis."},
+    {"name": "Anne Arundel County", "url": "https://www.aacounty.org/rss.xml", "tab": LOCAL, "source": "Anne Arundel County",
+     "max_age_days": 7, "reason": "News from Anne Arundel County government."},
+    gnews("site:eyeonannapolis.net", LOCAL, "Eye On Annapolis", days=3, source="Eye On Annapolis"),
+    gnews("site:severnaparkvoice.com", LOCAL, "Severna Park Voice", days=14, source="Severna Park Voice"),
+    gnews("site:capitalgazette.com", LOCAL, "Capital Gazette", days=3, source="Capital Gazette"),
+    gnews('"Severna Park"', LOCAL, "GN Severna Park", days=3),
+    gnews('"Arnold, Md" OR "Arnold, Maryland" OR Broadneck', LOCAL, "GN Arnold", days=7),
+    gnews('"Millersville, Md" OR "Millersville, Maryland" OR "Kinder Farm"', LOCAL, "GN Millersville", days=7),
+    gnews('"Pasadena, Md" OR "Pasadena, Maryland" OR "Mountain Road" Pasadena', LOCAL, "GN Pasadena", days=7),
+    gnews('"Anne Arundel County Council" OR "Anne Arundel County Executive" OR "Anne Arundel" budget OR "property tax"',
+          LOCAL, "GN county government", days=3),
+    gnews('"Anne Arundel" police OR fire OR crash', LOCAL, "GN county public safety", days=2),
+    gnews('"Anne Arundel" OR Annapolis road closure OR "lane closure" OR SHA OR "Route 2" OR "Route 50" OR "Ritchie Highway"',
+          LOCAL, "GN roads", days=3),
+    gnews('"Anne Arundel" OR Annapolis OR "Severna Park" opens OR opening OR closing OR closes restaurant OR store OR business',
+          LOCAL, "GN openings and closings", days=7),
+    gnews('"Anne Arundel" OR Annapolis development OR construction OR rezoning OR "data center"', LOCAL, "GN development", days=7),
+    gnews('"Anne Arundel" OR "Severna Park" youth sports OR "rec league" OR "little league" OR "high school" playoffs',
+          LOCAL, "GN youth sports", days=7),
+    # Schools box
+    gnews('AACPS OR "Anne Arundel County Public Schools"', LOCAL, "GN AACPS", days=3, section="schools"),
+    gnews('AACPS calendar OR "snow day" OR "delayed opening" OR "early dismissal" OR "school year" Anne Arundel', LOCAL,
+          "GN AACPS calendar", days=7, section="schools", reason="Anne Arundel school calendar news."),
+    gnews('"Benfield Elementary" OR "Severna Park Middle" OR "Severna Park High" OR "Severna Park Elementary" OR '
+          '"Folger McKinsey" OR "Oak Hill Elementary" OR "Jones Elementary" Severna', LOCAL, "GN Benfield and feeders",
+          days=30, section="schools", priority=True, reason="About Benfield or its feeder schools."),
+    # Bay & outdoors box
+    site("Chesapeake Bay Magazine", "https://chesapeakebaymagazine.com/feed/", LOCAL, "chesapeakebaymagazine.com",
+         section="bay", days=7),
+    gnews("site:bayjournal.com", LOCAL, "Bay Journal", days=7, source="Bay Journal", section="bay"),
+    gnews('"Chesapeake Bay" OR "Severn River" OR "Magothy River" OR "Quiet Waters" OR "Downs Park" OR "Anne Arundel" parks',
+          LOCAL, "GN bay and parks", days=7, section="bay"),
+]
+
+# ---------- Sports Desk boxes ----------
+INTEL, BIZ = "intel", "business"
+FEEDS += [
+    {"name": "RotoWire NFL", "url": "https://www.rotowire.com/rss/news.php?sport=NFL", "tab": "sports", "section": INTEL,
+     "source": "RotoWire", "reason": "Injury and lineup news (RotoWire)."},
+    site("VSiN", "https://vsin.com/feed/", "sports", "vsin.com", section=INTEL),
+    site("Unexpected Points", "https://www.unexpectedpoints.com/feed", "sports", "unexpectedpoints.com", section=INTEL, days=7),
+    site("Open Source Football", "https://www.opensourcefootball.com/index.xml", "sports", "opensourcefootball.com",
+         section=INTEL, days=30, reason="New public data and analysis (Open Source Football)."),
+    gnews('Ravens OR Orioles injury report OR inactives OR "lineup" OR "depth chart"', "sports", "GN team injuries and lineups",
+          days=2, section=INTEL),
+    gnews('"depth chart" OR "starting lineup" change NFL OR MLB', "sports", "GN depth charts", days=2, section=INTEL),
+    gnews('"offensive coordinator" OR "defensive coordinator" OR "play-caller" OR scheme hired OR fired OR change',
+          "sports", "GN coaching and scheme", days=3, section=INTEL),
+    gnews('"line movement" OR "sharp money" OR "odds shift" OR "implied probability"', "sports", "GN betting markets",
+          days=2, section=INTEL),
+    gnews('"sports analytics" OR "advanced stats" OR "expected points" OR "win probability" research OR model',
+          "sports", "GN analytics research", days=7, section=INTEL),
+    gnews('"short week" OR "back-to-back" OR "rest advantage" OR "travel" fatigue NFL OR NBA OR MLB', "sports",
+          "GN schedule and fatigue", days=3, section=INTEL),
+    site("Sportico", "https://www.sportico.com/feed/", "sports", "sportico.com", section=BIZ),
+    site("Front Office Sports", "https://frontofficesports.com/feed/", "sports", "frontofficesports.com", section=BIZ),
+    site("Boardroom", "https://boardroom.tv/feed/", "sports", "boardroom.tv", section=BIZ),
+    site("Extra Points", "https://www.extrapointsmb.com/feed", "sports", "extrapointsmb.com", section=BIZ, days=7,
+         reason="College athletics business (Extra Points)."),
+    gnews('"franchise valuation" OR "team valuation" OR "most valuable teams" OR "team sale" OR "ownership stake"',
+          "sports", "GN valuations and ownership", days=7, section=BIZ),
+    gnews('"media rights" OR "broadcast rights" OR "streaming rights" sports', "sports", "GN media rights", days=3, section=BIZ),
+    gnews('"sports tech" OR "sports technology" startup OR raises OR funding', "sports", "GN sports tech", days=7, section=BIZ),
+    gnews('"salary cap" OR "contract structure" OR "void years" OR "luxury tax" OR "cap space"', "sports", "GN cap and contracts",
+          days=3, section=BIZ),
+    gnews('NIL OR "revenue sharing" OR "House settlement" college athletes', "sports", "GN NIL", days=3, section=BIZ),
+    gnews('"Under Armour" OR Nike OR Adidas innovation OR technology OR "sports equipment"', "sports", "GN apparel and gear",
+          days=7, section=BIZ),
+    gnews('"sports industry" jobs OR careers OR hiring OR internship', "sports", "GN sports careers", days=14, section=BIZ),
+]
+
+# ---------- Film: more trade and craft sources ----------
+FEEDS += [
+    site("Variety", "https://variety.com/v/film/feed/", "film", "variety.com"),
+    site("The Hollywood Reporter", "https://www.hollywoodreporter.com/c/movies/feed/", "film", "hollywoodreporter.com"),
+    site("Collider", "https://collider.com/feed/", "film", "collider.com"),
+    site("Filmmaker Magazine", "https://filmmakermagazine.com/feed/", "film", "filmmakermagazine.com", days=7),
+    site("No Film School", "https://nofilmschool.com/rss.xml", "film", "nofilmschool.com"),
+    site("Gold Derby", "https://www.goldderby.com/feed/", "film", "goldderby.com"),
+    gnews('"official trailer" movie OR film', "film", "GN trailers", reason="A new official trailer."),
+    gnews('movie OR film "release date" moved OR delayed OR "pushed back" OR "new date" OR "dated"', "film", "GN release dates",
+          days=3),
+    gnews('Netflix OR "Prime Video" OR "Disney+" OR "HBO Max" OR Peacock subscribers OR deal OR acquisition OR strategy',
+          "film", "GN streaming business", days=3, section="streaming"),
+]
+
 # Watchlist teams: how to search for them and the words that mark a story as being about them.
 # A story counts if its headline or summary contains the team's name or one of these words.
 TEAMS = {

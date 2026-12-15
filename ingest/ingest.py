@@ -26,8 +26,9 @@ import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cloudflare import D1  # noqa: E402
-from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, TEAMS, gnews  # noqa: E402
+from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, NEAR_HOME, NEAR_REASON, TEAMS, gnews  # noqa: E402
 from tags import BATCH, MAX_CALLS, OFF, tag_stories  # noqa: E402
+import events as local_events  # noqa: E402
 
 MAX_AGE = 3 * 86400        # ignore stories older than this
 KEEP_FOR = 10 * 86400      # delete stories older than this (saved stories live in their own table)
@@ -174,10 +175,13 @@ def fetch_rss(feed: dict) -> tuple[dict, list[dict], str]:
             continue
         if feed.get("section") == "openings" and any(c in title.lower() for c in CHAINS):
             continue
-        if feed.get("require"):
-            text = f"{title} {clean_text(e.get('summary') or '')}"
-            if not all(re.search(rx, text, re.I) for rx in feed["require"]):
-                continue
+        text = f"{title} {clean_text(e.get('summary') or '')}"
+        if feed.get("require") and not all(re.search(rx, text, re.I) for rx in feed["require"]):
+            continue
+        if feed.get("exclude") and any(re.search(rx, text, re.I) for rx in feed["exclude"]):
+            continue
+        # Local stories about Severna Park and the towns around it count as priority ("Near home").
+        near = feed["tab"] == "local" and re.search(NEAR_HOME, text, re.I)
         if feed.get("strip_credit"):  # Techmeme adds "(Author / Outlet)" to headlines
             title = re.sub(r"\s*\([^()]*/[^()]*\)\s*$", "", title)
         summary = "" if feed.get("google") else clean_text(e.get("summary") or "")
@@ -187,8 +191,9 @@ def fetch_rss(feed: dict) -> tuple[dict, list[dict], str]:
             "id": story_id(link), "url": link, "title": title, "title_key": title_key(title),
             "summary": summary or None, "source": source[:200],
             "source_domain": domain(src_href or link), "image": None if feed.get("google") else find_image(e),
-            "tab": feed["tab"], "section": feed.get("section"), "reason": reason_for(feed, title),
-            "is_top": 1 if feed.get("top") else 0, "priority": 1 if feed.get("priority") else 0,
+            "tab": feed["tab"], "section": feed.get("section"),
+            "reason": reason_for(feed, title) if not near or feed.get("reason") else f"{NEAR_REASON} ({near.group(1)})",
+            "is_top": 1 if feed.get("top") else 0, "priority": 1 if feed.get("priority") or near else 0,
             "watch": feed.get("team"),
             "published_at": ts, "fetched_at": NOW,
         })
@@ -459,10 +464,16 @@ def main():
     print(f"::notice title=Your teams::{', '.join(f'{t}: {n}' for t, n in by_team.items())}")
     if CHECK:
         if os.environ.get("GEMINI_API_KEY") or os.environ.get("ANTHROPIC_API_KEY"):
-            sample = [s for s in stories if s["tab"] in ("trade", "tech")][:BATCH]
+            pool = [s for s in stories if s["tab"] in ("local", "film") or s["section"] in ("intel", "business")]
+            sample = (pool[::max(1, len(pool) // BATCH)])[:BATCH]  # a spread across the new sections
             found, status = tag_stories(sample)
-            preview = "%0A".join(f"{found.get(s['id'], '?')} <- {s['title'][:70]}".replace("%", "%25") for s in sample[:30])
+            preview = "%0A".join(f"[{s['section'] or s['tab']}] {found.get(s['id'], '?')} <- {s['title'][:70]}".replace("%", "%25") for s in sample)
             print(f"::notice title=Topic tags test ({status})::{preview}")
+        found_events, report, _ = local_events.collect()
+        near = sum(e["near"] for e in found_events)
+        sample = "%0A".join(f"{datetime.fromtimestamp(e['start_at'], local_events.NY):%a %b %d %I:%M %p} {e['title'][:60]} ({e['venue'] or e['source']})".replace("%", "%25")
+                            for e in found_events[:15])
+        print(f"::notice title=Local events ({len(found_events)} found, {near} near home)::{'%0A'.join(report)}%0A{sample}")
         return
 
     existing = db.query("SELECT id, title_key FROM stories WHERE published_at > ?", [NOW - 61 * 86400])
@@ -488,10 +499,25 @@ def main():
             db.query("UPDATE stories SET watch = ? WHERE (id = ? OR title_key = ?) AND watch IS NULL",
                      [s["watch"], s["id"], s["title_key"]])
     tag_new(db)
+    refresh_events(db)
     db.query("DELETE FROM stories WHERE published_at < ? AND (section IS NULL OR section != 'research')", [NOW - KEEP_FOR])
     db.query("DELETE FROM stories WHERE published_at < ? AND section = 'research'", [NOW - 60 * 86400])
     print(f"Wrote {len(new)} new stories to D1.")
     print(f"::notice title=Ingest::{len(new)} new stories added")
+
+
+def refresh_events(db: D1) -> None:
+    """Local events: re-read the calendars when the saved ones are more than 3 hours old."""
+    try:
+        last = (db.query("SELECT MAX(fetched_at) AS m FROM events") or [{}])[0].get("m") or 0
+    except Exception as ex:  # the events table arrives with the next deploy
+        print(f"Events skipped: {ex}")
+        return
+    if NOW - last < 3 * 3600 - 300:
+        return
+    found, report, ok = local_events.collect()
+    local_events.save(db, found, ok, NOW)
+    print("Events: " + "; ".join(report))
 
 
 if __name__ == "__main__":

@@ -1359,7 +1359,7 @@
   }
 
   // The Weather tab lives in weather.js; #weather is the Overview, #weather/forecast the Forecast.
-  const isWeather = (r) => /^weather(\/forecast)?$/.test(r || '');
+  const isWeather = (r) => /^weather(\/(forecast|radar))?$/.test(r || '');
   function showWeather(force) {
     if (!window.BDWeather) { view.innerHTML = '<p class="muted">Loading…</p>'; return Promise.resolve(); }
     return window.BDWeather.show(view, current.split('/')[1] || 'overview', force);
@@ -1381,6 +1381,7 @@
     if (changed && window.scrollY > 200) window.scrollTo(0, document.querySelector('.tabs').offsetTop);
     if (!TABS.includes(current)) view.className = isScores(current) ? 'd-sports' : isWeather(current) ? 'd-weather' : '';
     severeBanner();
+    if (!isWeather(current) && window.BDWeather) window.BDWeather.leave(); // stop the radar loop
     if (current.startsWith('read/')) showReader(current.slice(5));
     else if (isWeather(current)) showWeather();
     else if (SCORES_RE.test(current)) showScores(current.split('/')[1]);
@@ -1450,8 +1451,8 @@
   document.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-    tracking = !e.target.closest('.tabs, .strip, .wx-grid, .bx-scroll, .sb-leagues, .wxd-chart, .wxd-legend, .mins');
-    pulling = window.scrollY <= 0;
+    tracking = !e.target.closest('.tabs, .strip, .wx-grid, .bx-scroll, .sb-leagues, .wxd-chart, .wxd-legend, .mins, .wxd-map, .wxm-presets, .wxm-time');
+    pulling = window.scrollY <= 0 && !e.target.closest('.wxd-map');
     pullDist = 0;
   }, { passive: true });
   document.addEventListener('touchmove', (e) => {

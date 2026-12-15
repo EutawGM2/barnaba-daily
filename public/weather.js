@@ -8,7 +8,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const UNITS = 'temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FNew_York';
   const FRESH = 10 * 60 * 1000; // ask again after 10 minutes
-  const SUBS = [['overview', 'Overview'], ['forecast', 'Forecast']];
+  const SUBS = [['overview', 'Overview'], ['forecast', 'Forecast'], ['radar', 'Radar']];
 
   // ---------- fetching ----------
   function urls(p) {
@@ -631,6 +631,8 @@
     let live = null;
     try { live = JSON.parse(localStorage.getItem('bd-live')); } catch { /* none */ }
     const alerts = alertsHtml(live && live.weather && live.weather.alerts);
+    if (lastSub === 'radar') { drawRadar(head + alerts, d); return; }
+    if (window.BDWxMap) window.BDWxMap.unmount();
     let body;
     try { body = lastSub === 'forecast' ? forecast(d) : overview(d); } catch (e) { body = `<p class="muted">Couldn’t read the forecast (${esc(e.message)}).</p>`; }
     drawnW = W();
@@ -638,7 +640,42 @@
       ${d.stale ? 'Offline copy, ' : ''}updated ${age < 1 ? 'just now' : `${age} min ago`}.</p>`;
   }
 
+  // The Radar page: the map library and the map code load only the first time it's opened.
+  let mapReady = null;
+  function loadScript(src) {
+    return new Promise((ok, fail) => { const t = document.createElement('script'); t.src = src; t.onload = ok; t.onerror = fail; document.head.appendChild(t); });
+  }
+  function needMap() {
+    if (!mapReady) {
+      const css = document.createElement('link');
+      css.rel = 'stylesheet'; css.href = '/vendor/leaflet/leaflet.css';
+      document.head.appendChild(css);
+      mapReady = loadScript('/vendor/leaflet/leaflet.js').then(() => loadScript('/wxmap.js')).catch((e) => { mapReady = null; throw e; });
+    }
+    return mapReady;
+  }
+  let mountedFor = null;
+  async function drawRadar(head, d) {
+    const key = `${d.place.lat},${d.place.lon}`;
+    if (mountedFor === key && viewEl.querySelector('#wxm')) return; // already showing; don't reset the map
+    viewEl.innerHTML = `${head}<div id="wx-radar"><div class="skeleton"><div style="height:360px"></div></div></div>
+      <p class="wxd-src">Map: © OpenStreetMap contributors · Radar: NWS NEXRAD and NOAA HRRR via Iowa Environmental Mesonet ·
+      Satellite: NASA GIBS · Lightning, warnings, water temperatures, surge and hurricanes: NOAA nowCOAST · Bay stations: NOAA Tides & Currents.</p>`;
+    mountedFor = null;
+    try {
+      await needMap();
+      const box = viewEl.querySelector('#wx-radar');
+      if (!box || lastSub !== 'radar') return;
+      window.BDWxMap.mount(box, d.place);
+      mountedFor = key;
+    } catch {
+      const box = viewEl.querySelector('#wx-radar');
+      if (box) box.innerHTML = '<p class="muted">Couldn’t load the map. Check your connection and pull down to try again.</p>';
+    }
+  }
+
   async function show(view, sub, force) {
+    if (force) mountedFor = null;
     viewEl = view;
     lastSub = SUBS.some(([k]) => k === sub) ? sub : 'overview';
     const want = lastSub;
@@ -704,5 +741,5 @@
     }, 250);
   });
 
-  window.BDWeather = { show, outlook, frame, moon, outdoorScore };
+  window.BDWeather = { show, outlook, frame, moon, outdoorScore, describe, leave: () => { mountedFor = null; if (window.BDWxMap) window.BDWxMap.unmount(); } };
 })();

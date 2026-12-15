@@ -13,20 +13,43 @@ from ai import AIError, generate_json
 
 TAGS = {
     "sports": ["ravens", "orioles", "usmnt", "nfl", "mlb", "college football", "college basketball", "soccer",
-               "nba", "nhl", "golf", "betting", "fantasy", "injuries", "trades & signings", "other sports"],
-    "film": ["box office", "streaming", "trailers", "reviews", "festivals & awards", "casting & deals", "tv",
-             "industry"],
+               "nba", "nhl", "golf", "betting", "fantasy", "injuries", "trades & signings", "other sports",
+               "lineups & depth charts", "coaching & scheme", "analytics", "player usage", "schedule & fatigue",
+               "datasets & research", "betting markets", "valuations & ownership", "media rights", "sports tech",
+               "contracts & cap", "nil & college business", "apparel & gear", "sports careers"],
+    "film": ["casting", "directors", "upcoming productions", "trailers", "release dates", "box office",
+             "streaming business", "studio business", "awards season", "festivals & indie", "filmmaker interviews",
+             "behind the scenes"],
     "tech": ["ai", "apple", "chips & hardware", "startups & funding", "big tech", "gadgets", "security", "science",
              "software", "policy"],
     "markets": ["stocks", "fed & rates", "earnings", "etfs & investing", "economy", "oil & energy", "crypto",
                 "international markets", "personal finance", "deals"],
     "trade": ["beer", "craft beer", "n/a beer", "rtd & seltzer", "spirits", "wine", "distribution", "m&a",
               "regulation", "retail", "on-premise", "openings", "research & data", "watchlist brands"],
+    "local": ["new businesses", "closures", "development", "roads & transit", "schools", "school calendar",
+              "youth sports", "parks & recreation", "community events", "public safety", "bay & environment",
+              "taxes & budget", "local government", "real estate"],
     "world": ["politics", "congress", "white house", "courts", "international", "conflict", "economy", "crime",
               "health", "science", "weather & climate", "maryland & dc", "immigration", "education"],
 }
 OFF = "off-topic"
-TAB_NAMES = {"sports": "Sports", "film": "Film & TV", "tech": "Tech", "markets": "Markets & investing",
+BOX_NAMES = {
+    "intel": "Sports Intelligence: injuries and lineups, depth charts, coaching and scheme changes, advanced stats, "
+             "player usage, schedule and fatigue, new public datasets, analytics research, statistical anomalies, "
+             "betting-market moves and probabilities",
+    "business": "Sports Business: franchise valuations, media rights, sports tech startups, salary caps and contracts, "
+                "NIL and college athletics money, team ownership, apparel and equipment innovation, careers in sports",
+    "schools": "Anne Arundel County public schools, their calendar, and Benfield Elementary and its feeder schools",
+    "bay": "The Chesapeake Bay, local rivers, the environment, and parks and recreation in Anne Arundel County",
+    "streaming": "The streaming business: services, subscribers, deals, strategy and what is coming to streaming",
+}
+TAB_NAMES = {"sports": "Sports", "local": "Local news for Severna Park, Arnold, Millersville, Pasadena, Annapolis, "
+             "Anne Arundel County, Baltimore and Maryland. Stories about other states, national politics, obituaries, "
+             "lottery wins, or game schedules and score pages are off-topic",
+             "film": "Film, with this focus only: casting, directors, upcoming productions, official trailers, release "
+             "date changes, box office, the streaming business, studio deals and decisions, awards season, festivals and "
+             "independent film, filmmaker interviews and behind-the-scenes features. TV episode recaps, reality TV, music, "
+             "celebrity gossip, reviews and lists of what to binge are off-topic", "tech": "Tech", "markets": "Markets & investing",
              "trade": "Beer & beverage-alcohol trade (a beer distributor's view)", "world": "US & world news"}
 BATCH = 40            # stories per AI call
 MAX_CALLS = int(os.environ.get("TAG_MAX_CALLS", "6"))
@@ -48,6 +71,10 @@ def _prompt(batch: list[dict]) -> str:
     lines = ["Allowed tags by tab:"]
     for t in tabs:
         lines.append(f"- {t} ({TAB_NAMES.get(t, t)}): {', '.join(TAGS.get(t, []))}")
+    boxes = sorted({s["section"] for s in batch if s.get("section") in BOX_NAMES})
+    if boxes:
+        lines.append("Boxes (a story in a box must fit that box's subject too, or it is off-topic):")
+        lines += [f"- {b}: {BOX_NAMES[b]}" for b in boxes]
     lines.append("\nStories:")
     for n, s in enumerate(batch):
         box = f", box: {s['section']}" if s.get("section") else ""

@@ -33,6 +33,8 @@
 </header>
 <nav class="tabs" id="tabs" aria-label="Sections">
   <a href="#front" data-tab="front" class="sc">Front Page</a>
+  <a href="#weather" data-tab="weather" class="sc">Weather</a>
+  <a href="#local" data-tab="local" class="sc">Local</a>
   <a href="#sports" data-tab="sports" class="sc">Sports Desk</a>
   <a href="#film" data-tab="film" class="sc">Film</a>
   <a href="#tech" data-tab="tech" class="sc">Tech</a>
@@ -40,8 +42,10 @@
   <a href="#trade" data-tab="trade" class="sc">The Trade</a>
   <a href="#world" data-tab="world" class="sc">Nation &amp; World</a>
 </nav>
+<div id="wx-banner" role="alert" hidden></div>
 <main id="view" tabindex="-1"></main>
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="/weather.js" defer></script>
 <script src="/app.js" defer></script>
 </body>
 </html>

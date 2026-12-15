@@ -5,8 +5,8 @@
   // Filled in by the deploy workflow; "__APP_VERSION__" left as-is means a local test copy.
   const APP_VERSION = '__APP_VERSION__';
   const IS_DEV = APP_VERSION.indexOf('_') === 0;
-  const TABS = ['front', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
-  const TAB_NAMES = { front: 'Front Page', world: 'Nation & World', trade: 'The Trade', sports: 'Sports Desk', markets: 'Markets', tech: 'Tech', film: 'Film' };
+  const TABS = ['front', 'local', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
+  const TAB_NAMES = { front: 'Front Page', local: 'Local', world: 'Nation & World', trade: 'The Trade', sports: 'Sports Desk', markets: 'Markets', tech: 'Tech', film: 'Film' };
   const view = document.getElementById('view');
   const tabsNav = document.getElementById('tabs');
   let current = null;
@@ -286,9 +286,20 @@
     }).join('')}</section>`;
   }
 
+  // Thumbnails: about one story in seven (15%) in the lists gets a small photo, when its outlet sent one.
+  // The count runs down the whole page, so photos are spread out rather than bunched in one section.
+  const thumbs = { n: 0, shown: 0 };
+  const resetThumbs = () => { thumbs.n = 0; thumbs.shown = 0; };
+  function thumbHtml(s) {
+    thumbs.n++;
+    if (!/^https:\/\//.test(s.image || '') || thumbs.shown + 1 > Math.ceil(thumbs.n * 0.15)) return '';
+    thumbs.shown++;
+    return `<div class="thumb">${link(s, `<img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.closest('.thumb').remove()">`)}</div>`;
+  }
+
   function itemHtml(s, withSummary) {
     remember(s);
-    return `<article class="item" data-source="${esc(s.source || '')}">
+    return `<article class="item" data-source="${esc(s.source || '')}">${thumbHtml(s)}
       <h3>${link(s, esc(s.title))}</h3>
       ${withSummary && s.summary ? `<p>${esc(s.summary)}</p>` : ''}
       <div class="meta">${byline(s)}${actions(s)}</div>
@@ -311,6 +322,26 @@
           `<a href="${esc(safeUrl(u))}" target="_blank" rel="noopener">${esc(n)}</a>`).join('')}</div>` : '';
     return `<div class="openings"><div class="sc">${esc(box.title)}</div>${box.stories.map((s) => itemHtml(s)).join('')
       || '<p class="why">Nothing new in the past month.</p>'}${links}</div>`;
+  }
+
+  // Upcoming local events, grouped by day (from /api/feed: the Front Page's next week, the Local tab's next two).
+  function eventsHtml(list, title, more) {
+    if (!list || !list.length) return '';
+    const today = new Date().toDateString();
+    const tmrw = new Date(Date.now() + 86400000).toDateString();
+    let day = '';
+    const rows = list.map((e) => {
+      const d = new Date(e.start_at * 1000);
+      const key = d.toDateString();
+      const head = key !== day ? `<div class="ev-day">${esc(key === today ? 'Today' : key === tmrw ? 'Tomorrow'
+        : d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }))}</div>` : '';
+      day = key;
+      const time = e.all_day ? 'All day' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      const where = [e.venue, e.town && !(e.venue || '').includes(e.town) ? e.town : ''].filter(Boolean).join(', ');
+      return `${head}<a class="ev${e.near ? ' near' : ''}" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener">
+        <span class="ev-t">${esc(time)}</span><span class="ev-b"><b>${esc(e.title)}</b>${where ? `<span class="ev-w">${esc(where)}${e.near ? ' · near home' : ''}</span>` : ''}</span></a>`;
+    }).join('');
+    return `<div class="openings events"><div class="sc">${esc(title)}</div>${rows}${more || ''}</div>`;
   }
 
   function stamp(ts) {
@@ -372,14 +403,16 @@
   }
 
   function renderFront(d) {
+    resetThumbs();
     if (!d.lead && !(d.secondary || []).length) return emptyHtml();
     let html = briefingBoxHtml(store.get('bd-briefing', null)) + leadHtml(d.lead, d.lead ? TAB_NAMES[d.lead.tab] : '') + gridHtml(d.secondary, true);
     for (const sec of d.sections || []) {
       const boxes = sec.boxes || [];
-      if (!sec.stories.length && !boxes.some((b) => b.stories.length)) continue;
+      const events = sec.tab === 'local' ? eventsHtml(d.events, 'Coming Up Around Town', '<a class="ev-more" href="#local">All events →</a>') : '';
+      if (!sec.stories.length && !boxes.some((b) => b.stories.length) && !events) continue;
       html += `<section class="section d-${esc(sec.tab)}" aria-label="${esc(sec.title)}">
         <h2 class="sc label">${esc(sec.title)}${TABS.includes(sec.tab) ? ` <a class="more" href="#${esc(sec.tab)}">More →</a>` : ''}</h2>
-        ${sec.stories.map((s) => itemHtml(s)).join('')}
+        ${events}${sec.stories.map((s) => itemHtml(s)).join('')}
         ${boxes.map((b) => boxHtml(b)).join('')}
       </section>`;
     }
@@ -389,6 +422,8 @@
   const QUICK_LINKS = {
     sports: [['FanGraphs', 'https://www.fangraphs.com/'], ['PFF', 'https://www.pff.com/'], ['Subvertadown', 'https://subvertadown.com/']],
     world: [['AP News', 'https://apnews.com/']],
+    local: [['Eye On Annapolis', 'https://www.eyeonannapolis.net/'], ['Severna Park Voice', 'https://severnaparkvoice.com/'],
+      ['Capital Gazette', 'https://www.capitalgazette.com/'], ['AACPS', 'https://www.aacps.org/'], ['Patch', 'https://patch.com/maryland/severnapark']],
     tech: [['Techmeme', 'https://www.techmeme.com/'], ['HF Papers', 'https://huggingface.co/papers']],
     film: [['Box Office Mojo', 'https://www.boxofficemojo.com/'], ['JustWatch', 'https://www.justwatch.com/us/movies/new'],
       ['Reelgood', 'https://reelgood.com/'], ['Letterboxd', 'https://letterboxd.com/journal/']],
@@ -402,10 +437,12 @@
   }
 
   function renderTab(tab, d) {
+    resetThumbs();
     const boxes = d.boxes || [];
     const sub = tab === 'sports' ? sportsSub('news') : '';
     if (!d.lead && !(d.stories || []).length && !boxes.some((b) => b.stories.length)) return sub + quickLinks(tab) + emptyHtml();
-    let html = sub + quickLinks(tab) + leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false);
+    let html = sub + quickLinks(tab) + leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false)
+      + (tab === 'local' ? eventsHtml(d.events, 'Coming Up Around Town') : '');
     for (const b of boxes) {
       const box = boxHtml(b, true);
       if (box) html += `<section class="section" aria-label="${esc(b.title)}">${box}</section>`;
@@ -520,7 +557,7 @@
     const hours = (w.hours || []).map((h) => cell(hourLabel(h.time), wxGlyph(h.code, h.day), temp(h.temp), h.pop));
     const days = (w.days || []).slice(1, 4).map((d) => cell(dayLabel(d.date), wxGlyph(d.code), `${temp(d.hi)} <span class="lo">${temp(d.lo)}</span>`, d.pop));
     return `<section class="weather wx-${wxKind(c.code, c.day)}" aria-label="Weather">
-      <div class="wx-head"><span class="sc">Weather · ${esc(w.place || '')}</span><a class="more" href="#settings">Change</a></div>
+      <div class="wx-head"><span class="sc">Weather · ${esc(w.place || '')}</span><a class="more" href="#weather">Full forecast ›</a></div>
       <div class="wx-now">
         <div class="wx-temp">${wxGlyph(c.code, c.day)}<span class="${tempClass(c.temp)}">${esc(c.temp)}°</span></div>
         <div class="wx-desc"><b>${esc(c.text)}</b>, feels like ${temp(c.feels)}<br>
@@ -541,6 +578,21 @@
       if (!res.ok) throw new Error(res.status);
       store.set('bd-live', await res.json());
     } catch { /* keep the last copy */ }
+    severeBanner();
+  }
+
+  // Severe weather banner above every tab, while the National Weather Service has a warning, watch or advisory out.
+  function severeBanner() {
+    const el = document.getElementById('wx-banner');
+    if (!el) return;
+    const live = store.get('bd-live', null);
+    const alerts = ((live && live.weather && live.weather.alerts) || [])
+      .filter((a) => !a.ends || new Date(a.ends).getTime() > Date.now());
+    if (!alerts.length || /^weather/.test(current || '')) { el.hidden = true; el.innerHTML = ''; return; }
+    const worst = alerts.find((a) => /Extreme|Severe/.test(a.severity || '')) || alerts[0];
+    el.className = /Warning/.test(worst.event || '') ? 'warn' : '';
+    el.innerHTML = `<a href="#weather">⚠\uFE0E <b>${esc(worst.event)}</b>${alerts.length > 1 ? ` and ${alerts.length - 1} more` : ''} · details ›</a>`;
+    el.hidden = false;
   }
 
   function fmtLine(g, s) {
@@ -1306,22 +1358,31 @@
     return l && l.href ? `<p class="bx-more"><a href="${esc(safeUrl(l.href))}" target="_blank" rel="noopener">Full game page on ESPN →</a></p>` : '';
   }
 
+  // The Weather tab lives in weather.js; #weather is the Overview, #weather/forecast the Forecast.
+  const isWeather = (r) => /^weather(\/forecast)?$/.test(r || '');
+  function showWeather(force) {
+    if (!window.BDWeather) { view.innerHTML = '<p class="muted">Loading…</p>'; return Promise.resolve(); }
+    return window.BDWeather.show(view, current.split('/')[1] || 'overview', force);
+  }
+
   function route() {
     closeSheet();
     const name = decodeURIComponent((location.hash || '#front').slice(1));
-    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) ? name : 'front';
+    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) || isWeather(name) ? name : 'front';
     const changed = next !== current;
     current = next;
     stopScoresTimer();
     if (changed && !isScores(next)) scoresPick = null;
-    const navTab = isScores(current) ? 'sports' : current;
+    const navTab = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : current;
     tabsNav.querySelectorAll('a').forEach((a) => {
       if (a.dataset.tab === navTab) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }
       else a.removeAttribute('aria-current');
     });
     if (changed && window.scrollY > 200) window.scrollTo(0, document.querySelector('.tabs').offsetTop);
-    if (!TABS.includes(current)) view.className = isScores(current) ? 'd-sports' : '';
+    if (!TABS.includes(current)) view.className = isScores(current) ? 'd-sports' : isWeather(current) ? 'd-weather' : '';
+    severeBanner();
     if (current.startsWith('read/')) showReader(current.slice(5));
+    else if (isWeather(current)) showWeather();
     else if (SCORES_RE.test(current)) showScores(current.split('/')[1]);
     else if (BOX_RE.test(current)) showBox(current);
     else if (current === 'briefing') showBriefing();
@@ -1389,7 +1450,7 @@
   document.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-    tracking = !e.target.closest('.tabs, .strip, .wx-grid, .bx-scroll, .sb-leagues');
+    tracking = !e.target.closest('.tabs, .strip, .wx-grid, .bx-scroll, .sb-leagues, .wxd-chart, .wxd-legend, .mins');
     pulling = window.scrollY <= 0;
     pullDist = 0;
   }, { passive: true });
@@ -1408,13 +1469,16 @@
     if (pulling && pullDist >= 60 && !loading) {
       ptr.firstElementChild.textContent = 'Refreshing…';
       const done = () => { ptr.style.height = '0'; };
-      if (TABS.includes(current)) showFeed(current, { refresh: true }).then(done); else { route(); done(); }
+      if (TABS.includes(current)) showFeed(current, { refresh: true }).then(done);
+      else if (isWeather(current)) showWeather(true).then(done);
+      else { route(); done(); }
     } else ptr.style.height = '0';
     pulling = false;
-    const here = isScores(current) ? 'sports' : current;
-    if (tracking && Math.abs(dx) > 70 && Math.abs(dy) < 50 && TABS.includes(here)) {
-      const i = TABS.indexOf(here) + (dx < 0 ? 1 : -1);
-      if (i >= 0 && i < TABS.length) location.hash = TABS[i];
+    const here = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : current;
+    const order = ['front', 'weather', ...TABS.slice(1)]; // swipe order matches the tab bar
+    if (tracking && Math.abs(dx) > 70 && Math.abs(dy) < 50 && order.includes(here)) {
+      const i = order.indexOf(here) + (dx < 0 ? 1 : -1);
+      if (i >= 0 && i < order.length) location.hash = order[i];
     }
     tracking = false;
   }, { passive: true });
@@ -1455,6 +1519,7 @@
 
   if (store.get('bd-theme-v', 'system') !== 'system') applyTheme(store.get('bd-theme-v'));
   route();
+  loadLive(); // for the severe weather banner on every tab
   flushSync();
   flushEvents();
 

@@ -416,6 +416,12 @@ def watchlist_feeds(w: dict) -> list[dict]:
     if dist:
         q = "(" + " OR ".join(f'"{n}"' for n in dist) + ") (beer OR beverage OR distributor OR distribution)"
         feeds.append(gnews(q, "trade", "GN distributors", days=7, watch_names=dist, reason="A distributor on your watchlist."))
+    comp = w.get("competitor", [])
+    for i in range(0, len(comp), 4):
+        group = comp[i:i + 4]
+        q = "(" + " OR ".join(f'"{n}"' for n in group) + ") (beer OR brewing OR cocktail OR beverage OR spirits OR seltzer)"
+        feeds.append(gnews(q, "trade", f"GN competing brands {i // 4 + 1}", days=7, watch_names=group,
+                           reason="A competing brand on your watchlist."))
     hold = w.get("holding", [])
     if hold:
         feeds.append(gnews("Vanguard (" + " OR ".join(hold) + ") ETF", "markets", "GN holdings", watch_names=hold,

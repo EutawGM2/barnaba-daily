@@ -42,45 +42,13 @@ jobs:
           URL: ${{ steps.up.outputs.url }}
         run: |
           sleep 10
-          sample() { # name, json file, jq filter: print a trimmed sample in the log, gzipped
-            echo "SAMPLE-BEGIN $1"; jq -c "$3" "$2" | gzip -9 | base64 -w 900 | sed 's/^/S| /'; echo "SAMPLE-END $1"; }
-          board() { # name, query
-            curl -sS --max-time 60 "$URL/api/sports/scoreboard?$2" -o "b-$1.json" -w "$1 scoreboard HTTP %{http_code} %{size_download} bytes\n"
-            echo "::notice title=$1 scoreboard::$(jq -c '{events: (.events|length), day: .day, week: .week, season: .season, leagues: [.leagues[]?.abbreviation],
-              games: [.events[]? | "\(.shortName) \(.status.type.state) \(.status.type.shortDetail)"][0:8]}' "b-$1.json" | sed 's/%/%25/g')"
-          }
-          box() { # name, league, scoreboard file: box score for the first live game, else the first finished one
-            ev=$(jq -r '([.events[]? | select(.status.type.state=="in")] + [.events[]? | select(.status.type.state=="post")])[0].id // empty' "$3")
-            [ -n "$ev" ] || { echo "$1: no game for a box score"; return; }
-            curl -sS --max-time 60 "$URL/api/sports/summary?league=$2&event=$ev" -o "s-$1.json" -w "$1 summary $ev HTTP %{http_code} %{size_download} bytes\n"
-            echo "::notice title=$1 box score::$(jq -c '{keys: keys, teams: [.boxscore.teams[]? | {t: .team.abbreviation, stats: (.statistics|length)}],
-              players: [.boxscore.players[]? | {t: .team.abbreviation, groups: [.statistics[]? | "\(.name // .type // "?") \(.labels|length) cols \(.athletes|length) rows"]}],
-              lines: [.header.competitions[0].competitors[]? | "\(.team.abbreviation) \([.linescores[]?.displayValue])"]}' "s-$1.json" | sed 's/%/%25/g')"
-            sample "$1-box" "s-$1.json" '{header, boxscore: (.boxscore | .players |= map(.statistics |= map(.athletes |= .[0:2]))),
-              scoringPlays: (.scoringPlays // [] | .[0:3]), keyEvents: (.keyEvents // [] | .[0:4]), gameInfo, leaders: (.leaders // [] | .[0:1]),
-              rosters: (.rosters // [] | map(.roster |= .[0:2])), format, keys: keys}'
-          }
-          board nfl "league=nfl"; box nfl nfl b-nfl.json
-          sample nfl-board b-nfl.json '{leagues: [.leagues[0] | {abbreviation, calendarType, season}], week, day, events: .events[0:2]}'
-          board nba "league=nba"; box nba nba b-nba.json
-          board mlb "league=mlb"; board mlb-sep "league=mlb&dates=20260915"; box mlb mlb b-mlb-sep.json
-          sample mlb-board b-mlb-sep.json '{events: .events[0:1]}'
-          board ncaaf "league=ncaaf"; board ncaaf-fbs "league=ncaaf&groups=80"; board ncaaf-nov "league=ncaaf&dates=20261128"
-          box ncaaf ncaaf b-ncaaf-nov.json
-          sample ncaaf-board b-ncaaf-nov.json '{events: .events[0:1]}'
-          board ncaab "league=ncaab"; board ncaab-d1 "league=ncaab&groups=50&limit=300"; box ncaab ncaab b-ncaab.json
-          for l in fifa.friendly concacaf.nations.league concacaf.gold fifa.world fifa.worldq.concacaf; do
-            curl -sS --max-time 60 "$URL/api/sports/scoreboard?league=soccer:$l&dates=20260101-20271231" -o "b-$l.json" -w "$l HTTP %{http_code} %{size_download} bytes\n"
-            echo "::notice title=$l USA games::$(jq -c '[.events[]? | select(any(.competitions[0].competitors[]; .team.id=="660")) | "\(.date[0:10]) \(.shortName) \(.status.type.shortDetail) \(.id)"] as $u | {events: (.events|length), usa: $u[-6:]}' "b-$l.json" | sed 's/%/%25/g')"
+          get() { curl -sS --max-time 60 "$URL/api/sports/$1" -o out.json -w "%{http_code} %{size_download}"; }
+          for l in nfl nba mlb ncaaf ncaab; do echo "$l scoreboard: $(get "scoreboard?league=$l") events=$(jq '.events|length' out.json)"; done
+          for q in "scoreboard?league=soccer:fifa.friendly" "scoreboard?league=soccer:fifa.friendly&dates=20261001-20261231" \
+                   "scoreboard?league=soccer:fifa.friendly&dates=20260101-20261231" "scoreboard?league=soccer:concacaf.nations.league&dates=20260101-20261231" \
+                   "scoreboard?league=soccer:fifa.world&dates=20260601-20260731" \
+                   "schedule?league=soccer:fifa.friendly&team=660" "schedule?league=soccer:all&team=660" "schedule?league=soccer:fifa.world&team=660"; do
+            r=$(get "$q")
+            echo "::notice title=$q::$r $(jq -c '{events: (.events|length), usa: [.events[]? | select(any(.competitions[0].competitors[]; .team.id=="660")) | "\(.date[0:10]) \(.shortName // .name) \(.competitions[0].status.type.shortDetail // .status.type.shortDetail) \(.id) \(.league.slug // "")"][-8:], team: .team.displayName, err: .error}' out.json 2>/dev/null || head -c 200 out.json)"
+            case "$q" in schedule*) [ -s out.json ] && jq -c '.events[0] | {id, date, name, league, seasonType, competitions: [.competitions[0] | {status, competitors: [.competitors[] | {homeAway, team: .team.displayName, id: .id, score}]}]}' out.json 2>/dev/null | head -c 1500; echo;; esac
           done
-          for l in fifa.friendly concacaf.nations.league concacaf.gold fifa.world fifa.worldq.concacaf; do
-            ev=$(jq -r '[.events[]? | select(any(.competitions[0].competitors[]; .team.id=="660")) | select(.status.type.state=="post")][-1].id // empty' "b-$l.json")
-            if [ -n "$ev" ]; then
-              sample usa-board "b-$l.json" "{events: [.events[] | select(.id==\"$ev\")]}"
-              curl -sS --max-time 60 "$URL/api/sports/summary?league=soccer:$l&event=$ev&final=1" -o s-usa.json -w "usa summary $l $ev HTTP %{http_code} %{size_download} bytes\n"
-              sample usa-box s-usa.json '{header, boxscore, keyEvents: (.keyEvents // [] | .[0:6]), gameInfo, rosters: (.rosters // [] | map(.roster |= .[0:2])), keys: keys}'
-              break
-            fi
-          done
-          echo "bad league: $(curl -sS "$URL/api/sports/scoreboard?league=nhl" -w ' %{http_code}')"
-          echo "bad date: $(curl -sS "$URL/api/sports/scoreboard?league=nfl&dates=x" -w ' %{http_code}')"

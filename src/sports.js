@@ -20,19 +20,21 @@ const OK = {
   event: (v) => /^\d{1,12}$/.test(v),
   groups: (v) => /^\d{1,3}$/.test(v),
   limit: (v) => /^\d{1,3}$/.test(v),
+  team: (v) => /^\d{1,6}$/.test(v),
 };
 
 // GET /api/sports/scoreboard?league=nfl[&dates=20261215][&groups=80][&limit=200]
 // GET /api/sports/summary?league=nfl&event=401772000
+// GET /api/sports/schedule?league=soccer:all&team=660  (one team's season, across competitions)
 export async function sportsProxy(url) {
   const kind = url.pathname.split('/')[3];
-  if (kind !== 'scoreboard' && kind !== 'summary') return null;
+  if (!['scoreboard', 'summary', 'schedule'].includes(kind)) return null;
   const p = url.searchParams;
   const league = p.get('league') || '';
-  if (!OK.league(league)) return bad('unknown_league');
+  if (!OK.league(league) && !(kind === 'schedule' && league === 'soccer:all')) return bad('unknown_league');
   const path = league.startsWith('soccer:') ? `soccer/${league.slice(7)}` : LEAGUES[league];
   const q = new URLSearchParams();
-  const keep = kind === 'summary' ? ['event'] : ['dates', 'groups', 'limit'];
+  const keep = { summary: ['event'], scoreboard: ['dates', 'groups', 'limit'], schedule: [] }[kind];
   for (const k of keep) {
     const v = p.get(k);
     if (v == null) continue;
@@ -40,9 +42,15 @@ export async function sportsProxy(url) {
     q.set(k, v);
   }
   if (kind === 'summary' && !q.has('event')) return bad('bad_event');
+  let where = `${path}/${kind}`;
+  if (kind === 'schedule') {
+    const team = p.get('team') || '';
+    if (!OK.team(team)) return bad('bad_team');
+    where = `${path}/teams/${team}/schedule`;
+  }
   // A short shared cache, so refreshing every 30 seconds never hits ESPN more than about twice a minute.
   const live = kind === 'scoreboard' || !p.has('final');
-  const res = await fetch(`${ESPN}/${path}/${kind}?${q}`, { headers: UA, cf: { cacheTtl: live ? 20 : 3600, cacheEverything: true } });
+  const res = await fetch(`${ESPN}/${where}?${q}`, { headers: UA, cf: { cacheTtl: live ? 20 : 3600, cacheEverything: true } });
   return new Response(res.body, {
     status: res.ok ? 200 : 502,
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },

@@ -557,7 +557,7 @@
     const hours = (w.hours || []).map((h) => cell(hourLabel(h.time), wxGlyph(h.code, h.day), temp(h.temp), h.pop));
     const days = (w.days || []).slice(1, 4).map((d) => cell(dayLabel(d.date), wxGlyph(d.code), `${temp(d.hi)} <span class="lo">${temp(d.lo)}</span>`, d.pop));
     return `<section class="weather wx-${wxKind(c.code, c.day)}" aria-label="Weather">
-      <div class="wx-head"><span class="sc">Weather · ${esc(w.place || '')}</span><a class="more" href="#settings">Change</a></div>
+      <div class="wx-head"><span class="sc">Weather · ${esc(w.place || '')}</span><a class="more" href="#weather">Full forecast ›</a></div>
       <div class="wx-now">
         <div class="wx-temp">${wxGlyph(c.code, c.day)}<span class="${tempClass(c.temp)}">${esc(c.temp)}°</span></div>
         <div class="wx-desc"><b>${esc(c.text)}</b>, feels like ${temp(c.feels)}<br>
@@ -578,6 +578,21 @@
       if (!res.ok) throw new Error(res.status);
       store.set('bd-live', await res.json());
     } catch { /* keep the last copy */ }
+    severeBanner();
+  }
+
+  // Severe weather banner above every tab, while the National Weather Service has a warning, watch or advisory out.
+  function severeBanner() {
+    const el = document.getElementById('wx-banner');
+    if (!el) return;
+    const live = store.get('bd-live', null);
+    const alerts = ((live && live.weather && live.weather.alerts) || [])
+      .filter((a) => !a.ends || new Date(a.ends).getTime() > Date.now());
+    if (!alerts.length || /^weather/.test(current || '')) { el.hidden = true; el.innerHTML = ''; return; }
+    const worst = alerts.find((a) => /Extreme|Severe/.test(a.severity || '')) || alerts[0];
+    el.className = /Warning/.test(worst.event || '') ? 'warn' : '';
+    el.innerHTML = `<a href="#weather">⚠\uFE0E <b>${esc(worst.event)}</b>${alerts.length > 1 ? ` and ${alerts.length - 1} more` : ''} · details ›</a>`;
+    el.hidden = false;
   }
 
   function fmtLine(g, s) {
@@ -1343,22 +1358,31 @@
     return l && l.href ? `<p class="bx-more"><a href="${esc(safeUrl(l.href))}" target="_blank" rel="noopener">Full game page on ESPN →</a></p>` : '';
   }
 
+  // The Weather tab lives in weather.js; #weather is the Overview, #weather/forecast the Forecast.
+  const isWeather = (r) => /^weather(\/forecast)?$/.test(r || '');
+  function showWeather(force) {
+    if (!window.BDWeather) { view.innerHTML = '<p class="muted">Loading…</p>'; return Promise.resolve(); }
+    return window.BDWeather.show(view, current.split('/')[1] || 'overview', force);
+  }
+
   function route() {
     closeSheet();
     const name = decodeURIComponent((location.hash || '#front').slice(1));
-    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) ? name : 'front';
+    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) || isWeather(name) ? name : 'front';
     const changed = next !== current;
     current = next;
     stopScoresTimer();
     if (changed && !isScores(next)) scoresPick = null;
-    const navTab = isScores(current) ? 'sports' : current;
+    const navTab = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : current;
     tabsNav.querySelectorAll('a').forEach((a) => {
       if (a.dataset.tab === navTab) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }
       else a.removeAttribute('aria-current');
     });
     if (changed && window.scrollY > 200) window.scrollTo(0, document.querySelector('.tabs').offsetTop);
-    if (!TABS.includes(current)) view.className = isScores(current) ? 'd-sports' : '';
+    if (!TABS.includes(current)) view.className = isScores(current) ? 'd-sports' : isWeather(current) ? 'd-weather' : '';
+    severeBanner();
     if (current.startsWith('read/')) showReader(current.slice(5));
+    else if (isWeather(current)) showWeather();
     else if (SCORES_RE.test(current)) showScores(current.split('/')[1]);
     else if (BOX_RE.test(current)) showBox(current);
     else if (current === 'briefing') showBriefing();
@@ -1426,7 +1450,7 @@
   document.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-    tracking = !e.target.closest('.tabs, .strip, .wx-grid, .bx-scroll, .sb-leagues');
+    tracking = !e.target.closest('.tabs, .strip, .wx-grid, .bx-scroll, .sb-leagues, .wxd-chart, .wxd-legend, .mins');
     pulling = window.scrollY <= 0;
     pullDist = 0;
   }, { passive: true });
@@ -1445,13 +1469,16 @@
     if (pulling && pullDist >= 60 && !loading) {
       ptr.firstElementChild.textContent = 'Refreshing…';
       const done = () => { ptr.style.height = '0'; };
-      if (TABS.includes(current)) showFeed(current, { refresh: true }).then(done); else { route(); done(); }
+      if (TABS.includes(current)) showFeed(current, { refresh: true }).then(done);
+      else if (isWeather(current)) showWeather(true).then(done);
+      else { route(); done(); }
     } else ptr.style.height = '0';
     pulling = false;
-    const here = isScores(current) ? 'sports' : current;
-    if (tracking && Math.abs(dx) > 70 && Math.abs(dy) < 50 && TABS.includes(here)) {
-      const i = TABS.indexOf(here) + (dx < 0 ? 1 : -1);
-      if (i >= 0 && i < TABS.length) location.hash = TABS[i];
+    const here = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : current;
+    const order = ['front', 'weather', ...TABS.slice(1)]; // swipe order matches the tab bar
+    if (tracking && Math.abs(dx) > 70 && Math.abs(dy) < 50 && order.includes(here)) {
+      const i = order.indexOf(here) + (dx < 0 ? 1 : -1);
+      if (i >= 0 && i < order.length) location.hash = order[i];
     }
     tracking = false;
   }, { passive: true });
@@ -1492,6 +1519,7 @@
 
   if (store.get('bd-theme-v', 'system') !== 'system') applyTheme(store.get('bd-theme-v'));
   route();
+  loadLive(); // for the severe weather banner on every tab
   flushSync();
   flushEvents();
 

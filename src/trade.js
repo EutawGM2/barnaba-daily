@@ -148,10 +148,12 @@ export async function tradeDesk(env, mutes) {
 
   const newest = [...list].sort((a, b) => b.s.published_at - a.s.published_at);
   const suppliers = pick((x) => x.supplier, 8, { exclusive: false, src: newest });
-  const competitors = pick((x) => x.competitor || x.d.includes('competitors'), 6);
-  const market = pick((x) => x.market, 8);
-  const consumer = pick((x) => x.d.includes('consumer'), 5);
-  const products = pick((x) => x.d.includes('products'), 6);
+  // Each box answers its own question, so a story can be in Today's Briefing and in, say, Competitor Watch.
+  const all = { exclusive: false };
+  const competitors = pick((x) => x.competitor || x.d.includes('competitors'), 6, all);
+  const market = pick((x) => x.market, 8, all);
+  const consumer = pick((x) => x.d.includes('consumer'), 5, all);
+  const products = pick((x) => x.d.includes('products'), 6, all);
   const risk = pick((x) => x.d.includes('risk'), 6, { exclusive: false });
   const sales = pick((x) => x.d.includes('sales') && (x.s.impact || 0) >= 3, 8, { exclusive: false });
   const opps = oppList(list.map((x) => x.s), weights).slice(0, 4);

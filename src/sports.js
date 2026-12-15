@@ -21,9 +21,11 @@ const OK = {
   groups: (v) => /^\d{1,3}$/.test(v),
   limit: (v) => /^\d{1,3}$/.test(v),
   team: (v) => /^\d{1,6}$/.test(v),
+  week: (v) => /^\d{1,2}$/.test(v),
+  seasontype: (v) => /^[1-4]$/.test(v),
 };
 
-// GET /api/sports/scoreboard?league=nfl[&dates=20261215][&groups=80][&limit=200]
+// GET /api/sports/scoreboard?league=nfl[&dates=20261215][&week=14&seasontype=2][&groups=80][&limit=200]
 // GET /api/sports/summary?league=nfl&event=401772000
 // GET /api/sports/schedule?league=soccer:all&team=660  (one team's season, across competitions)
 export async function sportsProxy(url) {
@@ -34,7 +36,7 @@ export async function sportsProxy(url) {
   if (!OK.league(league) && !(kind === 'schedule' && league === 'soccer:all')) return bad('unknown_league');
   const path = league.startsWith('soccer:') ? `soccer/${league.slice(7)}` : LEAGUES[league];
   const q = new URLSearchParams();
-  const keep = { summary: ['event'], scoreboard: ['dates', 'groups', 'limit'], schedule: [] }[kind];
+  const keep = { summary: ['event'], scoreboard: ['dates', 'groups', 'limit', 'week', 'seasontype'], schedule: [] }[kind];
   for (const k of keep) {
     const v = p.get(k);
     if (v == null) continue;

@@ -43,12 +43,15 @@ jobs:
         run: |
           sleep 10
           get() { curl -sS --max-time 60 "$URL/api/sports/$1" -o out.json -w "%{http_code} %{size_download}"; }
+          sample() { echo "SAMPLE-BEGIN $1"; jq -c "$2" out.json | gzip -9 | base64 -w 900 | sed 's/^/S| /'; echo "SAMPLE-END $1"; }
           for l in nfl nba mlb ncaaf ncaab; do echo "$l scoreboard: $(get "scoreboard?league=$l") events=$(jq '.events|length' out.json)"; done
-          for q in "scoreboard?league=soccer:fifa.friendly" "scoreboard?league=soccer:fifa.friendly&dates=20261001-20261231" \
-                   "scoreboard?league=soccer:fifa.friendly&dates=20260101-20261231" "scoreboard?league=soccer:concacaf.nations.league&dates=20260101-20261231" \
-                   "scoreboard?league=soccer:fifa.world&dates=20260601-20260731" \
-                   "schedule?league=soccer:fifa.friendly&team=660" "schedule?league=soccer:all&team=660" "schedule?league=soccer:fifa.world&team=660"; do
-            r=$(get "$q")
-            echo "::notice title=$q::$r $(jq -c '{events: (.events|length), usa: [.events[]? | select(any(.competitions[0].competitors[]; .team.id=="660")) | "\(.date[0:10]) \(.shortName // .name) \(.competitions[0].status.type.shortDetail // .status.type.shortDetail) \(.id) \(.league.slug // "")"][-8:], team: .team.displayName, err: .error}' out.json 2>/dev/null || head -c 200 out.json)"
-            case "$q" in schedule*) [ -s out.json ] && jq -c '.events[0] | {id, date, name, league, seasonType, competitions: [.competitions[0] | {status, competitors: [.competitors[] | {homeAway, team: .team.displayName, id: .id, score}]}]}' out.json 2>/dev/null | head -c 1500; echo;; esac
-          done
+          echo "nfl week 13: $(get "scoreboard?league=nfl&week=13&seasontype=2") $(jq -c '{week: .week.number, games: [.events[] | "\(.shortName) \(.status.type.shortDetail)"][0:3]}' out.json)"
+          sample nfl-cal '{calendar: [.leagues[0].calendar[] | {label, value, startDate, endDate, entries: [.entries[]? | {label, value, startDate, endDate}]}]}'
+          echo "ncaaf bowls: $(get "scoreboard?league=ncaaf&groups=80&week=1&seasontype=3") $(jq -c '{week: .week.number, n: (.events|length)}' out.json)"
+          sample ncaaf-cal '{calendar: [.leagues[0].calendar[] | {label, value, startDate, endDate, entries: [.entries[]? | {label, value, startDate, endDate}]}]}'
+          echo "usa schedule: $(get "schedule?league=soccer:fifa.friendly&team=660")"
+          sample usa-sched '{team, events: .events[-2:]}'
+          echo "usa box: $(get "summary?league=soccer:fifa.friendly&event=401930977&final=1")"
+          sample usa-box '{header, boxscore, keyEvents, gameInfo, rosters: (.rosters // [] | map(.roster |= .[0:3])), format, keys: keys}'
+          echo "usa board: $(get "scoreboard?league=soccer:fifa.friendly")"
+          sample usa-board '.'

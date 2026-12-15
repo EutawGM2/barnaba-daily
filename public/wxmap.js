@@ -193,7 +193,8 @@
   }
 
   // ---------- picture layers ----------
-  const wms = (layers, opts = {}) => L.tileLayer.wms(NOWCOAST, { layers, format: 'image/png', transparent: true, version: '1.1.1',
+  // Bigger pictures (512 px) mean fewer faint seams between them, and fewer requests.
+  const wms = (layers, opts = {}) => L.tileLayer.wms(NOWCOAST, { layers, format: 'image/png', transparent: true, version: '1.1.1', tileSize: 512,
     attribution: 'NOAA nowCOAST', pane: opts.pane || 'pics', opacity: opts.opacity ?? 0.75 });
 
   function makePic(k) {
@@ -379,7 +380,10 @@
         paint: { ...l.paint, 'text-color': night ? '#e6e6e6' : '#1a1a1a', 'text-halo-color': night ? 'rgba(0,0,0,.85)' : 'rgba(255,255,255,.9)', 'text-halo-width': 1.4 },
       }));
       // (The map credits come from the style itself.)
-      L.maplibreGL({ interactive: false, style: { ...st, layers: st.layers.filter((l) => l.type !== 'symbol') } }).addTo(m);
+      const base = L.maplibreGL({ interactive: false, style: { ...st, layers: st.layers.filter((l) => l.type !== 'symbol') } }).addTo(m);
+      // The night style names a fill pattern it doesn't ship; a blank one keeps the console quiet.
+      const gl = base.getMaplibreMap();
+      gl.on('styleimagemissing', (e) => { if (!gl.hasImage(e.id)) gl.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
       L.maplibreGL({ interactive: false, pane: 'labels', style: { ...st, layers: labels } }).addTo(m);
     }).catch((e) => {
       console.warn('sharp map unavailable', e);

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import calendar
 import hashlib
+import json
 import html
 import os
 import re
@@ -29,6 +30,7 @@ from cloudflare import D1  # noqa: E402
 from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, NEAR_HOME, NEAR_REASON, TEAMS, gnews  # noqa: E402
 from tags import BATCH, MAX_CALLS, OFF, tag_stories  # noqa: E402
 import events as local_events  # noqa: E402
+import trade_desk  # noqa: E402
 
 MAX_AGE = 3 * 86400        # ignore stories older than this
 KEEP_FOR = 10 * 86400      # delete stories older than this (saved stories live in their own table)
@@ -92,6 +94,61 @@ def find_image(e) -> str | None:
     blob = " ".join([e.get("summary") or ""] + [c.get("value", "") for c in e.get("content") or []])
     m = re.search(r'<img[^>]+src="(https?://[^"]+)"', blob)
     return upgrade_image(m.group(1)) if m else None
+
+
+# The photo an article shares on social media (og:image), read from the top of its page. Used when the feed
+# itself had no photo. Google News links are skipped: they don't lead to the article page.
+OG_RE = [re.compile(r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)(?::src)?["\'][^>]*content=["\']([^"\']+)', re.I),
+         re.compile(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]*(?:property|name)=["\'](?:og:image|twitter:image)', re.I)]
+NOT_PHOTO = re.compile(r"logo|placeholder|default[-_.]|favicon|sprite|blank\.|1x1|spacer", re.I)
+PAGE_PHOTO_MAX = int(os.environ.get("PAGE_PHOTO_MAX", "80"))  # per run, to keep the job quick
+
+
+def page_photo(url: str) -> str | None:
+    try:
+        r = requests.get(url, headers={"User-Agent": UA}, timeout=8, stream=True)
+        if r.status_code != 200 or "html" not in r.headers.get("content-type", "html"):
+            return None
+        page = r.raw.read(300_000, decode_content=True).decode("utf-8", "ignore")
+        r.close()
+    except Exception:
+        return None
+    for rx in OG_RE:
+        m = rx.search(page)
+        if m:
+            u = html.unescape(m.group(1)).strip()
+            if u.startswith("//"):
+                u = "https:" + u
+            if u.startswith("https://") and not NOT_PHOTO.search(u.split("?")[0]):
+                return u[:1000]
+    return None
+
+
+def add_page_photos(stories: list[dict]) -> None:
+    need = [s for s in stories if not s.get("image") and "news.google.com" not in s["url"]
+            and s["url"].startswith("http")][:PAGE_PHOTO_MAX]
+    if not need:
+        return
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        found = list(pool.map(lambda s: page_photo(s["url"]), need))
+    got = 0
+    for s, img in zip(need, found):
+        s["image"] = img or ""  # "" = looked, none found, so the catch-up below doesn't try again
+        got += bool(img)
+    print(f"Page photos: found {got} of {len(need)} stories without one")
+
+
+def backfill_photos(db: D1) -> None:
+    """Catch up on recent stories saved before page photos existed (or past the per-run limit)."""
+    rows = db.query("SELECT id, url FROM stories WHERE image IS NULL AND url NOT LIKE 'https://news.google.com/%' "
+                    "AND published_at > ? ORDER BY published_at DESC LIMIT 60", [NOW - 3 * 86400])
+    if not rows:
+        return
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        found = list(pool.map(lambda r: page_photo(r["url"]), rows))
+    for r, img in zip(rows, found):
+        db.query("UPDATE stories SET image = ? WHERE id = ? AND image IS NULL", [img or "", r["id"]])
+    print(f"Photo catch-up: {sum(1 for f in found if f)} of {len(rows)} older stories now have one")
 
 
 def upgrade_image(u: str) -> str:
@@ -359,6 +416,12 @@ def watchlist_feeds(w: dict) -> list[dict]:
     if dist:
         q = "(" + " OR ".join(f'"{n}"' for n in dist) + ") (beer OR beverage OR distributor OR distribution)"
         feeds.append(gnews(q, "trade", "GN distributors", days=7, watch_names=dist, reason="A distributor on your watchlist."))
+    comp = w.get("competitor", [])
+    for i in range(0, len(comp), 4):
+        group = comp[i:i + 4]
+        q = "(" + " OR ".join(f'"{n}"' for n in group) + ") (beer OR brewing OR cocktail OR beverage OR spirits OR seltzer)"
+        feeds.append(gnews(q, "trade", f"GN competing brands {i // 4 + 1}", days=7, watch_names=group,
+                           reason="A competing brand on your watchlist."))
     hold = w.get("holding", [])
     if hold:
         feeds.append(gnews("Vanguard (" + " OR ".join(hold) + ") ETF", "markets", "GN holdings", watch_names=hold,
@@ -402,6 +465,28 @@ def tag_new(db: D1) -> None:
     off = sum(1 for v in found.values() if v == OFF)
     print(f"Topic tags: {status}; {off} off-topic")
     print(f"::notice title=Topic tags::{status}; {off} marked off-topic")
+
+
+def desk_new(db: D1, watchlists: dict) -> None:
+    """The Trade dashboard: let the AI sort and score trade stories from the last 3 days (see trade_desk.py)."""
+    try:
+        db.query("UPDATE stories SET desk = '' WHERE tab = 'trade' AND desk IS NULL AND tags = ?", [OFF])
+    except Exception as ex:  # the columns arrive with migration 0009 on the next deploy
+        print(f"Trade desk skipped: {ex}")
+        return
+    rows = db.query("SELECT id, title, summary, source FROM stories WHERE tab = 'trade' AND desk IS NULL "
+                    "AND published_at > ? ORDER BY published_at DESC LIMIT ?",
+                    [NOW - 3 * 86400, trade_desk.BATCH * trade_desk.MAX_CALLS])
+    if not rows:
+        return
+    found, status = trade_desk.read_stories(rows, watchlists.get("supplier", []),
+                                            watchlists.get("distributor", []) + watchlists.get("competitor", []))
+    for sid, r in found.items():
+        db.query("UPDATE stories SET desk = ?, impact = ?, point = ?, opp = ? WHERE id = ?",
+                 [r["desk"], r["impact"], r["point"], r["opp"], sid])
+    opps = sum(1 for r in found.values() if r["opp"])
+    print(f"Trade desk: {status}; {opps} opportunities")
+    print(f"::notice title=Trade desk::{status}; {opps} opportunities")
 
 
 # ---------------------------------------------------------------- main
@@ -469,6 +554,21 @@ def main():
             found, status = tag_stories(sample)
             preview = "%0A".join(f"[{s['section'] or s['tab']}] {found.get(s['id'], '?')} <- {s['title'][:70]}".replace("%", "%25") for s in sample)
             print(f"::notice title=Topic tags test ({status})::{preview}")
+            pool = [s for s in stories if s["tab"] == "trade"]
+            pool.sort(key=lambda s: (s["section"] not in ("opps", "market"), -s["published_at"]))
+            sample = pool[:12] + [s for s in pool if s["section"] not in ("opps", "market")][:8]
+            got, status = trade_desk.read_stories(sample, watchlists.get("supplier", []), watchlists.get("distributor", []))
+            lines = []
+            for s in sample:
+                r = got.get(s["id"]) or {}
+                o = json.loads(r["opp"]) if r.get("opp") else None
+                lines.append(f"[{s['section'] or '-'}] {r.get('desk')} i{r.get('impact')} {s['title'][:60]} :: {r.get('point')}"
+                             + (f" :: OPP {o['type']} / {o['brand']} / {o['scores']}" if o else ""))
+            print(f"::notice title=Trade desk test ({status})::" + "%0A".join(l.replace("%", "%25") for l in lines))
+        sample = [s for s in stories if not s["image"] and "news.google.com" not in s["url"]][:30]
+        add_page_photos(sample)
+        print(f"::notice title=Page photos test::{sum(1 for s in sample if s['image'])} of {len(sample)} found%0A"
+              + "%0A".join(f"{s['source']}: {s['image'][:80] or '-'}".replace("%", "%25") for s in sample[:12]))
         found_events, report, _ = local_events.collect()
         near = sum(e["near"] for e in found_events)
         sample = "%0A".join(f"{datetime.fromtimestamp(e['start_at'], local_events.NY):%a %b %d %I:%M %p} {e['title'][:60]} ({e['venue'] or e['source']})".replace("%", "%25")
@@ -480,6 +580,7 @@ def main():
     known_ids = {r["id"] for r in existing}
     known_titles = {r["title_key"] for r in existing}
     new = [s for s in stories if s["id"] not in known_ids and s["title_key"] not in known_titles]
+    add_page_photos(new)
 
     per = 100 // len(COLUMNS)  # D1 allows 100 bound values per query
     placeholders = "(" + ",".join("?" * len(COLUMNS)) + ")"
@@ -499,6 +600,8 @@ def main():
             db.query("UPDATE stories SET watch = ? WHERE (id = ? OR title_key = ?) AND watch IS NULL",
                      [s["watch"], s["id"], s["title_key"]])
     tag_new(db)
+    desk_new(db, watchlists)
+    backfill_photos(db)
     refresh_events(db)
     db.query("DELETE FROM stories WHERE published_at < ? AND (section IS NULL OR section != 'research')", [NOW - KEEP_FOR])
     db.query("DELETE FROM stories WHERE published_at < ? AND section = 'research'", [NOW - 60 * 86400])

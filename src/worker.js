@@ -6,6 +6,7 @@ import { makeReader } from './reader.js';
 import { handleEmail } from './newsletters.js';
 import { getPlace, nameForPoint, searchPlaces, setPlace } from './weather.js';
 import { sportsProxy } from './sports.js';
+import { FACTORS, getCalendar, getWeights, opportunities, setCalendar, setWeights, tradeDesk } from './trade.js';
 
 const TABS = ['local', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
@@ -38,7 +39,7 @@ const WEIGHTS = { open: 1, save: 3, share: 3 };
 const HALF_LIFE = 15 * DAY;
 const TOP_EVERY = 10; // every 10th slot is a top story, whatever the scores say
 const OFF_TOPIC = 'off-topic';
-const WATCH_KINDS = ['nfl', 'mlb', 'soccer', 'holding', 'us_index', 'intl_index', 'supplier', 'distributor'];
+const WATCH_KINDS = ['nfl', 'mlb', 'soccer', 'holding', 'us_index', 'intl_index', 'supplier', 'distributor', 'competitor'];
 const TAG_LABELS = {
   ravens: 'the Ravens', orioles: 'the Orioles', usmnt: 'the USMNT', nfl: 'the NFL', mlb: 'MLB', nba: 'the NBA', nhl: 'the NHL',
   ai: 'AI', tv: 'TV', 'n/a beer': 'N/A beer', 'rtd & seltzer': 'RTDs & seltzer', 'm&a': 'mergers & deals',
@@ -80,6 +81,23 @@ async function route(request, env, url, ctx) {
     if (tab === 'front') return json(await frontPage(env), 200, 60);
     if (!TABS.includes(tab)) return json({ error: 'unknown_tab' }, 400);
     return json(await tabPage(env, tab), 200, 60);
+  }
+
+  // The Trade: opportunities, and the settings for the opportunity score and the commercial calendar.
+  if (path === '/api/trade/opps' && method === 'GET') {
+    const { results } = await env.DB.prepare('SELECT kind, key FROM mutes').all();
+    return json(await opportunities(env, new Set(results.map((r) => `${r.kind}:${r.key}`))), 200, 60);
+  }
+  if (path === '/api/trade/settings' && method === 'GET') {
+    const [weights, calendar] = await Promise.all([getWeights(env), getCalendar(env)]);
+    return json({ weights, factors: FACTORS.map(([key, label, w]) => ({ key, label, default: w })), calendar });
+  }
+  if (path === '/api/trade/settings' && method === 'POST') {
+    const b = await body(request);
+    const out = {};
+    if (b.weights) { out.weights = await setWeights(env, b.weights); if (!out.weights) return json({ error: 'bad_weights' }, 400); }
+    if (b.calendar) { out.calendar = await setCalendar(env, b.calendar); if (!out.calendar) return json({ error: 'too_big' }, 400); }
+    return json(out);
   }
 
   // Scores tab: ESPN scoreboards and box scores, passed through (see src/sports.js).
@@ -376,6 +394,7 @@ async function tabPage(env, tab) {
   const results = mainRes.results;
   const main = rank(results, profile);
   const boxes = defs.map((b, i) => ({ title: b.title, links: b.links || null, stories: rank(boxRes[i].results, profile) }));
+  const deskP = tab === 'trade' ? tradeDesk(env, profile.mutes).catch((err) => { console.error('desk', err); return null; }) : null;
   // Lead: a story about your teams (with a photo if there is one), else the first story with a photo.
   const day = now() - DAY;
   const team = (s) => s.watch && s.published_at > day;
@@ -386,6 +405,7 @@ async function tabPage(env, tab) {
   const n = Math.min(4, list.length) & ~1; // even, for the two-column grid
   return {
     lead, secondary: list.slice(0, n), stories: list.slice(n, 50), boxes, ...(eventsP ? { events: await eventsP } : {}),
+    ...(deskP ? { desk: await deskP } : {}),
     updated: latest(results), fetched: lastFetch(results),
   };
 }

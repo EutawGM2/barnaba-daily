@@ -286,13 +286,13 @@
     }).join('')}</section>`;
   }
 
-  // Thumbnails: about one story in seven (15%) in the lists gets a small photo, when its outlet sent one.
+  // Thumbnails: up to 40% of the stories in the lists get a small photo, when there is one for the story.
   // The count runs down the whole page, so photos are spread out rather than bunched in one section.
   const thumbs = { n: 0, shown: 0 };
   const resetThumbs = () => { thumbs.n = 0; thumbs.shown = 0; };
   function thumbHtml(s) {
     thumbs.n++;
-    if (!/^https:\/\//.test(s.image || '') || thumbs.shown + 1 > Math.ceil(thumbs.n * 0.15)) return '';
+    if (!/^https:\/\//.test(s.image || '') || thumbs.shown + 1 > Math.ceil(thumbs.n * 0.4)) return '';
     thumbs.shown++;
     return `<div class="thumb">${link(s, `<img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.closest('.thumb').remove()">`)}</div>`;
   }
@@ -436,10 +436,86 @@
       `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)} →</a>`).join('')}</nav>`;
   }
 
+  // ---------- The Trade dashboard ----------
+  const tradeSub = (on) => `<nav class="subtabs" aria-label="The Trade">${[['desk', 'Dashboard', '#trade'], ['opps', 'Opportunities', '#trade/opps'],
+    ['calendar', 'Calendar', '#trade/calendar']].map(([k, n, h]) => `<a href="${h}"${k === on ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
+
+  // Your last visit, for "What Changed Overnight": read once per app session, then moved to now.
+  let tradeSeenAt = null;
+  function tradeSince() {
+    if (tradeSeenAt === null) {
+      tradeSeenAt = Number(localStorage.getItem('bd-trade-seen')) || 0;
+      localStorage.setItem('bd-trade-seen', String(Math.floor(Date.now() / 1000)));
+    }
+    return tradeSeenAt;
+  }
+
+  const impactDots = (n) => (n ? `<span class="imp" title="Impact ${n} of 5" aria-label="Impact ${n} of 5">${'●'.repeat(n)}${'○'.repeat(5 - n)}</span>` : '');
+
+  function deskItem(s, opts = {}) {
+    remember(s);
+    return `<div class="ti" data-source="${esc(s.source || '')}">
+      <h3>${link(s, esc(s.title))}</h3>
+      ${s.point && !opts.noPoint ? `<p class="tp">${esc(s.point)}</p>` : ''}
+      <div class="meta"><span class="byline">${s.match ? `<span class="pri">${esc(s.match)}</span> ` : ''}${s.source ? `<b>${esc(s.source)}</b> · ` : ''}${esc(ago(s.published_at))}</span>
+        ${impactDots(s.impact)}${actions(s)}</div>
+    </div>`;
+  }
+
+  function deskBox(title, purpose, list, { show = 3, empty = 'Nothing new this week.', extra = '', id = '' } = {}) {
+    list = list || [];
+    const head = `<h2 class="sc label">${esc(title)}</h2><p class="tdash-sub">${esc(purpose)}</p>`;
+    if (!list.length) return `<section class="tdash-box"${id ? ` id="${id}"` : ''}>${head}<p class="muted tdash-empty">${esc(empty)}</p>${extra}</section>`;
+    const first = list.slice(0, show).map((x) => deskItem(x)).join('');
+    const rest = list.slice(show);
+    return `<section class="tdash-box"${id ? ` id="${id}"` : ''}>${head}${first}
+      ${rest.length ? `<details class="tdash-more"><summary>${rest.length} more</summary>${rest.map((x) => deskItem(x)).join('')}</details>` : ''}${extra}</section>`;
+  }
+
+  function tradeDashHtml(desk) {
+    if (!desk) return '';
+    if (!desk.read) {
+      return `<section class="tdash-box"><h2 class="sc label">Your Trade Dashboard</h2>
+        <p class="muted">The dashboard fills in as the AI reads new trade stories, every 30 minutes. Check back soon.</p></section>`;
+    }
+    const since = tradeSince();
+    const fresh = (desk.recent || []).filter((s) => s.fetched_at > (since || Date.now() / 1000 - 86400));
+    fresh.sort((a, b) => (b.impact || 0) - (a.impact || 0) || b.fetched_at - a.fetched_at);
+    const changedTitle = since ? `What Changed Since ${new Date(since * 1000).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`
+      : 'What Changed Overnight';
+    const opps = (desk.opportunities || []).map((o) => ({ ...o, point: o.note || o.point,
+      match: `${o.typeLabel}${o.score !== null && o.score !== undefined ? ` · score ${o.score}` : ''}` }));
+    const salesBtn = (desk.sales || []).length ? '<button type="button" class="btn small" data-trade-copy>Share with the team</button>' : '';
+    return `<div class="tdash">
+      ${deskBox("Today's Briefing", 'The most consequential industry developments of the last day and a half.', desk.briefing, { show: 10 })}
+      ${deskBox(changedTitle, fresh.length ? `${fresh.length} meaningful update${fresh.length === 1 ? '' : 's'} since your last visit.` : 'Meaningful updates since your last visit.',
+        fresh.slice(0, 8), { show: 4, empty: 'Nothing meaningful since your last visit.' })}
+      ${deskBox('My Suppliers', 'News involving your portfolio (the suppliers and brands in Settings).', desk.suppliers, { empty: 'No news about your suppliers this week.' })}
+      ${deskBox('Competitor Watch', 'Competing distributors and brands.', desk.competitors)}
+      ${deskBox('Market Intelligence · MD, DC, DE', 'Licenses, openings and closings, ownership changes, new stores, developments, venues, events and local rules.', desk.market, { show: 4 })}
+      ${deskBox('Consumer Trends', 'Changes in how people buy and drink.', desk.consumer)}
+      ${deskBox('New Product Radar', 'Innovation, seasonal releases and packaging.', desk.products)}
+      ${deskBox('Opportunities', 'Possible new suppliers, accounts and categories, best score first.', opps, { empty: 'No opportunities spotted this week.',
+        extra: '<a class="more" href="#trade/opps">All opportunities and scores →</a>' })}
+      ${deskBox('Risk Monitor', 'Closures, financial distress, recalls and regulatory changes.', desk.risk)}
+      ${deskBox('Sales Meeting Material', 'Worth sharing with your sales team, with a talking point for each.', desk.sales, { show: 4, extra: salesBtn })}
+    </div>`;
+  }
+
+  function shareSalesNotes() {
+    const d = store.get('bd-feed-trade', null);
+    const list = (d && d.desk && d.desk.sales) || [];
+    if (!list.length) return;
+    const text = `Sales meeting notes, ${new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}\n\n`
+      + list.map((s) => `• ${s.title}${s.point ? `\n  ${s.point}` : ''}\n  ${s.source ? `${s.source}: ` : ''}${s.url}`).join('\n\n');
+    if (navigator.share) navigator.share({ title: 'Sales meeting notes', text }).catch(() => {});
+    else navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it into an email or text.')).catch(() => toast('Couldn’t copy.'));
+  }
+
   function renderTab(tab, d) {
     resetThumbs();
     const boxes = d.boxes || [];
-    const sub = tab === 'sports' ? sportsSub('news') : '';
+    const sub = tab === 'sports' ? sportsSub('news') : tab === 'trade' ? tradeSub('desk') + tradeDashHtml(d.desk) : '';
     if (!d.lead && !(d.stories || []).length && !boxes.some((b) => b.stories.length)) return sub + quickLinks(tab) + emptyHtml();
     let html = sub + quickLinks(tab) + leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false)
       + (tab === 'local' ? eventsHtml(d.events, 'Coming Up Around Town') : '');
@@ -908,7 +984,7 @@
     ['nfl', 'NFL teams', 'a team, e.g. Washington Commanders'], ['mlb', 'MLB teams', 'a team, e.g. Washington Nationals'],
     ['soccer', 'Soccer teams', 'a team, e.g. D.C. United'], ['holding', 'Holdings (tickers)', 'a ticker, e.g. SCHD'],
     ['us_index', 'US indexes', 'an index, e.g. Russell 2000'], ['intl_index', 'International indexes', 'an index, e.g. CAC 40'],
-    ['supplier', 'Suppliers & brands', 'a brand or supplier'], ['distributor', 'Competing distributors', 'a distributor'],
+    ['supplier', 'Suppliers & brands', 'a brand or supplier'], ['distributor', 'Competing distributors', 'a distributor'], ['competitor', 'Competing brands', 'a brand'],
   ];
 
   async function loadWatchlists() {
@@ -1360,6 +1436,7 @@
 
   // The Weather tab lives in weather.js; #weather is the Overview, #weather/forecast the Forecast.
   const isWeather = (r) => /^weather(\/(forecast|radar))?$/.test(r || '');
+  const isTradePage = (r) => /^trade\/(opps|calendar)$/.test(r || '');
   function showWeather(force) {
     if (!window.BDWeather) { view.innerHTML = '<p class="muted">Loading…</p>'; return Promise.resolve(); }
     return window.BDWeather.show(view, current.split('/')[1] || 'overview', force);
@@ -1368,22 +1445,23 @@
   function route() {
     closeSheet();
     const name = decodeURIComponent((location.hash || '#front').slice(1));
-    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) || isWeather(name) ? name : 'front';
+    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) || isWeather(name) || isTradePage(name) ? name : 'front';
     const changed = next !== current;
     current = next;
     stopScoresTimer();
     if (changed && !isScores(next)) scoresPick = null;
-    const navTab = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : current;
+    const navTab = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : current;
     tabsNav.querySelectorAll('a').forEach((a) => {
       if (a.dataset.tab === navTab) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }
       else a.removeAttribute('aria-current');
     });
     if (changed && window.scrollY > 200) window.scrollTo(0, document.querySelector('.tabs').offsetTop);
-    if (!TABS.includes(current)) view.className = isScores(current) ? 'd-sports' : isWeather(current) ? 'd-weather' : '';
+    if (!TABS.includes(current)) view.className = isScores(current) ? 'd-sports' : isWeather(current) ? 'd-weather' : isTradePage(current) ? 'd-trade' : '';
     severeBanner();
     if (!isWeather(current) && window.BDWeather) window.BDWeather.leave(); // stop the radar loop
     if (current.startsWith('read/')) showReader(current.slice(5));
     else if (isWeather(current)) showWeather();
+    else if (isTradePage(current)) { if (window.BDTrade) window.BDTrade.show(view, current.split('/')[1]); }
     else if (SCORES_RE.test(current)) showScores(current.split('/')[1]);
     else if (BOX_RE.test(current)) showBox(current);
     else if (current === 'briefing') showBriefing();
@@ -1419,6 +1497,7 @@
         .catch(() => toast('Couldn’t reach the newsroom. Try again when online.'));
       return;
     }
+    if (e.target.closest('[data-trade-copy]')) { shareSalesNotes(); return; }
     if (e.target.closest('[data-reset]')) {
       if (!confirm('Forget every tap so far? Your saved stories, watchlists and hidden outlets stay.')) return;
       post('/api/learning/reset', {}).then(() => { toast('Starting fresh'); loadLearning(); TABS.forEach((t) => localStorage.removeItem(`bd-feed-${t}`)); })
@@ -1451,7 +1530,7 @@
   document.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-    tracking = !e.target.closest('.tabs, .strip, .wx-grid, .bx-scroll, .sb-leagues, .wxd-chart, .wxd-legend, .mins, .wxd-map, .wxm-presets, .wxm-time');
+    tracking = !e.target.closest('.tabs, .strip, .wx-grid, .bx-scroll, .sb-leagues, .wxd-chart, .wxd-legend, .mins, .wxd-map, .wxm-presets, .wxm-time, .seg');
     pulling = window.scrollY <= 0 && !e.target.closest('.wxd-map');
     pullDist = 0;
   }, { passive: true });
@@ -1472,10 +1551,11 @@
       const done = () => { ptr.style.height = '0'; };
       if (TABS.includes(current)) showFeed(current, { refresh: true }).then(done);
       else if (isWeather(current)) showWeather(true).then(done);
+      else if (isTradePage(current) && window.BDTrade) Promise.resolve(window.BDTrade.show(view, current.split('/')[1])).then(done);
       else { route(); done(); }
     } else ptr.style.height = '0';
     pulling = false;
-    const here = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : current;
+    const here = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : current;
     const order = ['front', 'weather', ...TABS.slice(1)]; // swipe order matches the tab bar
     if (tracking && Math.abs(dx) > 70 && Math.abs(dy) < 50 && order.includes(here)) {
       const i = order.indexOf(here) + (dx < 0 ? 1 : -1);
@@ -1519,6 +1599,9 @@
   });
 
   if (store.get('bd-theme-v', 'system') !== 'system') applyTheme(store.get('bd-theme-v'));
+  // Helpers shared with trade.js.
+  window.BDApp = { esc, link, remember, actions, ago, post, toast, safeUrl };
+
   route();
   loadLive(); // for the severe weather banner on every tab
   flushSync();

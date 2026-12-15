@@ -659,7 +659,7 @@
     const key = `${d.place.lat},${d.place.lon}`;
     if (mountedFor === key && viewEl.querySelector('#wxm')) return; // already showing; don't reset the map
     viewEl.innerHTML = `${head}<div id="wx-radar"><div class="skeleton"><div style="height:360px"></div></div></div>
-      <p class="wxd-src">Map: © OpenStreetMap contributors, © CARTO · Radar: NWS NEXRAD and NOAA HRRR via Iowa Environmental Mesonet ·
+      <p class="wxd-src">Map: © OpenStreetMap contributors · Radar: NWS NEXRAD and NOAA HRRR via Iowa Environmental Mesonet ·
       Satellite: NASA GIBS · Lightning, warnings, water temperatures, surge and hurricanes: NOAA nowCOAST · Bay stations: NOAA Tides & Currents.</p>`;
     mountedFor = null;
     try {

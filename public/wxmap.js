@@ -56,7 +56,7 @@
     ['8557380', 'Lewes'], ['8570283', 'Ocean City Inlet'], ['8632200', 'Kiptopeke'],
   ];
 
-  let L = null, map = null, home = null, frames = [], frameAt = 0, timer = null, labelLayer = null, labelReq = 0;
+  let timeline = null, L = null, map = null, home = null, frames = [], frameAt = 0, timer = null, labelLayer = null, labelReq = 0;
   const pics = {}; // overlay key → Leaflet layer (not the radar frames)
 
   const dark = () => {
@@ -221,7 +221,8 @@
         if (pics[k] && !map.hasLayer(pics[k])) pics[k].addTo(map);
       } else if (pics[k] && map.hasLayer(pics[k])) map.removeLayer(pics[k]);
     });
-    buildFrames(on);
+    const want = on.filter((k) => k === 'radar' || k === 'future').join();
+    if (want !== timeline) { timeline = want; buildFrames(on); } // other layers leave the timeline where it is
     key();
   }
 
@@ -363,11 +364,9 @@
     map.attributionControl.setPrefix('');
     ['sat', 'radar', 'pics', 'labels'].forEach((n, i) => { map.createPane(n).style.zIndex = String(250 + i * 50); });
     map.getPane('labels').style.pointerEvents = 'none';
-    const base = dark() ? 'dark' : 'light';
-    L.tileLayer(`https://{s}.basemaps.cartocdn.com/${base}_nolabels/{z}/{x}/{y}{r}.png`,
-      { subdomains: 'abcd', maxZoom: 18, attribution: '© OpenStreetMap contributors © CARTO' }).addTo(map);
-    L.tileLayer(`https://{s}.basemaps.cartocdn.com/${base}_only_labels/{z}/{x}/{y}{r}.png`,
-      { subdomains: 'abcd', maxZoom: 18, pane: 'labels' }).addTo(map);
+    // OpenStreetMap's own map, toned down to gray (dark mode turns it to night colors) so the weather stands out.
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 18, className: `wxm-base${dark() ? ' night' : ''}`, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
     L.circleMarker(home, { radius: 6, weight: 2, color: '#fff', fillColor: '#C0392B', fillOpacity: 1, pane: 'labels', interactive: false }).addTo(map);
     go(s.preset);
     map.on('click', tapped);
@@ -380,6 +379,7 @@
 
   function unmount() {
     stop();
+    timeline = null;
     frames = [];
     Object.keys(pics).forEach((k) => delete pics[k]);
     labelLayer = null;

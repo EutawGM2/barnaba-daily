@@ -26,7 +26,7 @@ jobs:
             const page = await b.newPage({ viewport: { width: 390, height: 844 } });
             const bad = [];
             page.on('response', (r) => { if (r.status() >= 400) bad.push(`${r.status()} ${r.url().slice(0, 140)}`); });
-            page.on('pageerror', (e) => bad.push('ERR ' + e.message));
+            page.on('pageerror', (e) => bad.push('ERR ' + e.message)); page.on('requestfailed', (r) => bad.push('FAIL ' + r.url().slice(0, 120)));
             await page.route('**/api/**', (r) => r.request().url().includes('/api/weather/place')
               ? r.fulfill({ json: { place: { name: 'Severna Park, MD', lat: 39.0704, lon: -76.5452 } } }) : r.fulfill({ json: {} }));
             await page.addInitScript(() => localStorage.setItem('bd-wxm', JSON.stringify({ preset: 'midatl', on: ['radar', 'warn', 'lightning'], label: 'temp' })));
@@ -38,7 +38,7 @@ jobs:
             await page.click('[data-wxm-layer="future"]'); await page.waitForTimeout(1500);
             await page.locator('#wxm-slider').fill(String(Number(await page.locator('#wxm-slider').getAttribute('max')) - 4));
             await page.click('[data-wxm-layer="sat"]'); await page.click('[data-wxm-label="bay"]'); await page.click('[data-wxm-go="mdde"]');
-            await page.waitForTimeout(6000);
+            await page.waitForTimeout(12000);
             console.log('WHEN2', await page.locator('#wxm-when').innerText(), 'labels', await page.locator('.wxm-lab').count());
             await page.locator('.wxm-wrap').screenshot({ path: 'b.png' });
             console.log('BAD', JSON.stringify(bad.slice(0, 20)));

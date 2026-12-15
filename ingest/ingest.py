@@ -509,7 +509,7 @@ def main():
 def refresh_events(db: D1) -> None:
     """Local events: re-read the calendars when the saved ones are more than 3 hours old."""
     try:
-        last = (db.query("SELECT MAX(fetched_at) AS m FROM events") or [{}])[0].get("m") or 0
+        last = (db.query("SELECT MAX(fetched_at) AS m FROM local_events") or [{}])[0].get("m") or 0
     except Exception as ex:  # the events table arrives with the next deploy
         print(f"Events skipped: {ex}")
         return

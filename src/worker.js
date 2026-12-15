@@ -7,7 +7,7 @@ import { handleEmail } from './newsletters.js';
 import { getPlace, nameForPoint, searchPlaces, setPlace } from './weather.js';
 import { sportsProxy } from './sports.js';
 
-const TABS = ['sports', 'film', 'tech', 'markets', 'trade', 'world'];
+const TABS = ['local', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
 const RESEARCH_LINKS = [
   ['IWSR', 'https://www.theiwsr.com/insight/'], ['NIQ', 'https://nielseniq.com/global/en/insights/'],
@@ -22,7 +22,10 @@ const BOXES = {
     { section: 'research', title: 'Data & Research', days: 45, links: RESEARCH_LINKS },
   ],
   tech: [{ section: 'ai', title: 'AI' }],
-  film: [{ section: 'streaming', title: 'What’s Streaming' }],
+  film: [{ section: 'streaming', title: 'Streaming Business' }],
+  // "front" is how many of the box's stories also show on the Front Page (3 if not given).
+  sports: [{ section: 'intel', title: 'Sports Intelligence', front: 2 }, { section: 'business', title: 'Sports Business', front: 2 }],
+  local: [{ section: 'schools', title: 'Schools · AACPS & Benfield', days: 30, front: 2 }, { section: 'bay', title: 'The Bay & Outdoors', front: 1 }],
 };
 const BOX_SECTIONS = Object.values(BOXES).flat().map((b) => b.section);
 const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, watch, tags, published_at, fetched_at';
@@ -283,6 +286,7 @@ async function route(request, env, url, ctx) {
 // Front Page: a sports lead, four secondary stories (Film, Tech, Markets, Trade), then desk sections in tab order.
 async function frontPage(env) {
   const since = now() - 2 * DAY;
+  const eventsP = upcomingEvents(env, 7, 6);
   const [res, ...profRes] = await env.DB.batch([
     env.DB.prepare(`SELECT ${COLS} FROM stories WHERE published_at > ? ORDER BY published_at DESC LIMIT 600`).bind(since),
     ...profileQueries(env),
@@ -333,12 +337,14 @@ async function frontPage(env) {
     if (withTop) stories.push(...topSlot(pred));
     return {
       tab, title, stories,
-      boxes: (BOXES[tab] || []).map((b) => ({ title: b.title, stories: take((s) => s.tab === tab && s.section === b.section, 3) })),
+      boxes: (BOXES[tab] || []).filter((b) => b.front !== 0)
+        .map((b) => ({ title: b.title, stories: take((s) => s.tab === tab && s.section === b.section, b.front ?? 3) })),
     };
   };
   // Desk order matches the tab bar; Nation & World sits at the bottom. Three of the desks keep a top-story slot,
   // so about one story in ten on the page is there regardless of your taps.
   const sections = [
+    section('local', 'Local · Severna Park & Maryland', 3),
     section('sports', 'Sports Desk', 4, true),
     section('film', 'Film', 3),
     section('tech', 'Tech', 3),
@@ -350,11 +356,12 @@ async function frontPage(env) {
   const letters = take((s) => s.tab === 'newsletters', 5);
   if (letters.length) sections.push({ tab: 'newsletters', title: 'From Your Newsletters', stories: letters, boxes: [] });
 
-  return { lead, secondary, sections, updated: latest(results), fetched: lastFetch(results) };
+  return { lead, secondary, sections, events: await eventsP, updated: latest(results), fetched: lastFetch(results) };
 }
 
 async function tabPage(env, tab) {
   const since = now() - 7 * DAY; // watchlist searches look back a week
+  const eventsP = tab === 'local' ? upcomingEvents(env, 14, 24) : null;
   const defs = BOXES[tab] || [];
   const queries = [
     env.DB.prepare(`SELECT ${COLS} FROM stories WHERE tab = ? AND section IS NULL AND published_at > ? ORDER BY published_at DESC LIMIT 100`)
@@ -377,7 +384,35 @@ async function tabPage(env, tab) {
   const lead = main.length ? main.splice(leadIdx, 1)[0] : null;
   const list = withTopSlots(main);
   const n = Math.min(4, list.length) & ~1; // even, for the two-column grid
-  return { lead, secondary: list.slice(0, n), stories: list.slice(n, 50), boxes, updated: latest(results), fetched: lastFetch(results) };
+  return {
+    lead, secondary: list.slice(0, n), stories: list.slice(n, 50), boxes, ...(eventsP ? { events: await eventsP } : {}),
+    updated: latest(results), fetched: lastFetch(results),
+  };
+}
+
+// Upcoming local events (see ingest/events.py), soonest first. Library programs are capped so they don't crowd
+// out everything else. Today's all-day events and anything that started in the last two hours still show.
+async function upcomingEvents(env, days, n) {
+  try {
+    const t = now();
+    const { results } = await env.DB.prepare(
+      'SELECT title, url, start_at, end_at, all_day, venue, town, source, near FROM local_events '
+      + 'WHERE (start_at > ? OR (all_day = 1 AND start_at > ?)) AND start_at < ? ORDER BY start_at, near DESC LIMIT 200'
+    ).bind(t - 2 * 3600, t - 20 * 3600, t + days * DAY).all();
+    const out = [];
+    let lib = 0;
+    for (const e of results) {
+      if (out.length >= n) break;
+      const isLib = /Library/.test(e.source || '');
+      if (isLib && lib >= Math.ceil(n / 4)) continue;
+      if (isLib) lib++;
+      out.push(e);
+    }
+    return out;
+  } catch (err) {
+    console.error('events', err); // the table arrives with its migration
+    return [];
+  }
 }
 
 // ---------------------------------------------------------------- ranking

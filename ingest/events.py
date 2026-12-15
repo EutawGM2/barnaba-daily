@@ -148,9 +148,9 @@ def save(db, events: list[dict], ok_sources: list[str], now: int) -> None:
         e["fetched_at"] = now
     for i in range(0, len(events), per):
         chunk = events[i:i + per]
-        db.query(f"INSERT OR REPLACE INTO events ({','.join(COLUMNS)}) VALUES " + ",".join([ph] * len(chunk)),
+        db.query(f"INSERT OR REPLACE INTO local_events ({','.join(COLUMNS)}) VALUES " + ",".join([ph] * len(chunk)),
                  [e[c] for e in chunk for c in COLUMNS])
     # Clear out past events, and future ones a calendar we just read no longer lists (cancelled or moved).
-    db.query("DELETE FROM events WHERE start_at < ?", [now - 86400])
+    db.query("DELETE FROM local_events WHERE start_at < ?", [now - 86400])
     for src in ok_sources:
-        db.query("DELETE FROM events WHERE source = ? AND fetched_at < ? AND start_at > ?", [src, now - 600, now])
+        db.query("DELETE FROM local_events WHERE source = ? AND fetched_at < ? AND start_at > ?", [src, now - 600, now])

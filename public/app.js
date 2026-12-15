@@ -5,8 +5,8 @@
   // Filled in by the deploy workflow; "__APP_VERSION__" left as-is means a local test copy.
   const APP_VERSION = '__APP_VERSION__';
   const IS_DEV = APP_VERSION.indexOf('_') === 0;
-  const TABS = ['front', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
-  const TAB_NAMES = { front: 'Front Page', world: 'Nation & World', trade: 'The Trade', sports: 'Sports Desk', markets: 'Markets', tech: 'Tech', film: 'Film' };
+  const TABS = ['front', 'local', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
+  const TAB_NAMES = { front: 'Front Page', local: 'Local', world: 'Nation & World', trade: 'The Trade', sports: 'Sports Desk', markets: 'Markets', tech: 'Tech', film: 'Film' };
   const view = document.getElementById('view');
   const tabsNav = document.getElementById('tabs');
   let current = null;
@@ -313,6 +313,26 @@
       || '<p class="why">Nothing new in the past month.</p>'}${links}</div>`;
   }
 
+  // Upcoming local events, grouped by day (from /api/feed: the Front Page's next week, the Local tab's next two).
+  function eventsHtml(list, title, more) {
+    if (!list || !list.length) return '';
+    const today = new Date().toDateString();
+    const tmrw = new Date(Date.now() + 86400000).toDateString();
+    let day = '';
+    const rows = list.map((e) => {
+      const d = new Date(e.start_at * 1000);
+      const key = d.toDateString();
+      const head = key !== day ? `<div class="ev-day">${esc(key === today ? 'Today' : key === tmrw ? 'Tomorrow'
+        : d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }))}</div>` : '';
+      day = key;
+      const time = e.all_day ? 'All day' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      const where = [e.venue, e.town && !(e.venue || '').includes(e.town) ? e.town : ''].filter(Boolean).join(', ');
+      return `${head}<a class="ev${e.near ? ' near' : ''}" href="${esc(safeUrl(e.url))}" target="_blank" rel="noopener">
+        <span class="ev-t">${esc(time)}</span><span class="ev-b"><b>${esc(e.title)}</b>${where ? `<span class="ev-w">${esc(where)}${e.near ? ' · near home' : ''}</span>` : ''}</span></a>`;
+    }).join('');
+    return `<div class="openings events"><div class="sc">${esc(title)}</div>${rows}${more || ''}</div>`;
+  }
+
   function stamp(ts) {
     return ts ? `<div class="stamp">Newest story ${esc(ago(ts))}</div>` : '';
   }
@@ -376,10 +396,11 @@
     let html = briefingBoxHtml(store.get('bd-briefing', null)) + leadHtml(d.lead, d.lead ? TAB_NAMES[d.lead.tab] : '') + gridHtml(d.secondary, true);
     for (const sec of d.sections || []) {
       const boxes = sec.boxes || [];
-      if (!sec.stories.length && !boxes.some((b) => b.stories.length)) continue;
+      const events = sec.tab === 'local' ? eventsHtml(d.events, 'Coming Up Around Town', '<a class="ev-more" href="#local">All events →</a>') : '';
+      if (!sec.stories.length && !boxes.some((b) => b.stories.length) && !events) continue;
       html += `<section class="section d-${esc(sec.tab)}" aria-label="${esc(sec.title)}">
         <h2 class="sc label">${esc(sec.title)}${TABS.includes(sec.tab) ? ` <a class="more" href="#${esc(sec.tab)}">More →</a>` : ''}</h2>
-        ${sec.stories.map((s) => itemHtml(s)).join('')}
+        ${events}${sec.stories.map((s) => itemHtml(s)).join('')}
         ${boxes.map((b) => boxHtml(b)).join('')}
       </section>`;
     }
@@ -389,6 +410,8 @@
   const QUICK_LINKS = {
     sports: [['FanGraphs', 'https://www.fangraphs.com/'], ['PFF', 'https://www.pff.com/'], ['Subvertadown', 'https://subvertadown.com/']],
     world: [['AP News', 'https://apnews.com/']],
+    local: [['Eye On Annapolis', 'https://www.eyeonannapolis.net/'], ['Severna Park Voice', 'https://severnaparkvoice.com/'],
+      ['Capital Gazette', 'https://www.capitalgazette.com/'], ['AACPS', 'https://www.aacps.org/'], ['Patch', 'https://patch.com/maryland/severnapark']],
     tech: [['Techmeme', 'https://www.techmeme.com/'], ['HF Papers', 'https://huggingface.co/papers']],
     film: [['Box Office Mojo', 'https://www.boxofficemojo.com/'], ['JustWatch', 'https://www.justwatch.com/us/movies/new'],
       ['Reelgood', 'https://reelgood.com/'], ['Letterboxd', 'https://letterboxd.com/journal/']],
@@ -405,7 +428,8 @@
     const boxes = d.boxes || [];
     const sub = tab === 'sports' ? sportsSub('news') : '';
     if (!d.lead && !(d.stories || []).length && !boxes.some((b) => b.stories.length)) return sub + quickLinks(tab) + emptyHtml();
-    let html = sub + quickLinks(tab) + leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false);
+    let html = sub + quickLinks(tab) + leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false)
+      + (tab === 'local' ? eventsHtml(d.events, 'Coming Up Around Town') : '');
     for (const b of boxes) {
       const box = boxHtml(b, true);
       if (box) html += `<section class="section" aria-label="${esc(b.title)}">${box}</section>`;

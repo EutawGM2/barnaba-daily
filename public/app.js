@@ -1078,7 +1078,7 @@
         <button type="button" data-sb-step="next" aria-label="Later"${b.nav.next ? '' : ' disabled'}>›</button></div>`;
     }
     const games = b.games || [];
-    const mine = (g) => isMine(g.home.team, names) || isMine(g.away.team, names);
+    const mine = (g) => !b.usmnt && (isMine(g.home.team, names) || isMine(g.away.team, names));
     const group = (title, list) => (list.length ? `<section class="sb-group" aria-label="${esc(title)}"><h3 class="sc label">${esc(title)}</h3>
       ${list.map((g) => gameCard(g, mine(g))).join('')}</section>` : '');
     if (b.usmnt) {
@@ -1171,14 +1171,17 @@
     const T = (x) => x.team || {};
     const abbr = (x) => T(x).abbreviation || T(x).shortDisplayName || '';
     const soccer = league === 'usmnt';
+    const college = league === 'ncaaf' || league === 'ncaab';
+    // Short names: "Hornets" for the pros, "Sacred Heart" for colleges, "USA" for soccer.
+    const short = (x) => T(x).shortDisplayName || (college ? T(x).nickname || T(x).location : T(x).name) || T(x).displayName || abbr(x);
 
     // Big score header
     const teamBlock = (x) => {
       const logo = T(x).logo || ((T(x).logos || [])[0] || {}).href;
       const rank = x.rank || (x.curatedRank && x.curatedRank.current < 99 ? x.curatedRank.current : null);
       return `<div class="bx-team${post && x.winner ? ' win' : ''}"${hex(T(x).color)}>
-        ${logo ? `<img src="${esc(safeUrl(logo))}" alt="" width="44" height="44" loading="lazy">` : ''}
-        <div class="bx-name">${rank ? `<i class="rk">${esc(rank)}</i>` : ''}${esc(T(x).shortDisplayName || T(x).displayName || abbr(x))}</div>
+        <div class="bx-logo">${logo ? `<img src="${esc(safeUrl(logo))}" alt="" width="44" height="44" loading="lazy" onerror="this.remove()">` : ''}</div>
+        <div class="bx-name">${rank ? `<i class="rk">${esc(rank)}</i>` : ''}${esc(short(x))}</div>
         <div class="bx-rec">${esc(recordOf(x))}</div>
         <div class="bx-score">${pre ? '' : esc(scoreOf(x) ?? '')}</div></div>`;
     };
@@ -1195,9 +1198,10 @@
 
     // Line score
     const ls = (x) => (x.linescores || []).map((l) => l.displayValue ?? l.value ?? '');
-    const n = Math.max(0, ...sides.map((x) => ls(x).length));
+    const base = soccer ? 2 : league === 'mlb' ? 9 : league === 'ncaab' ? 2 : 4;
+    const played = Math.max(0, ...sides.map((x) => ls(x).length));
+    const n = played ? Math.max(played, base) : 0; // all four quarters (nine innings…) from the start
     if (!pre && n) {
-      const base = soccer ? 2 : league === 'mlb' ? 9 : league === 'ncaab' ? 2 : 4;
       const hd = Array.from({ length: n }, (_, i) => (soccer ? (i < 2 ? `${i + 1}H` : i < 4 ? `ET${i - 1}` : 'PK') : league === 'mlb' || i < base ? i + 1 : i === base ? 'OT' : `${i - base + 1}OT`));
       const extra = league === 'mlb' ? ['R', 'H', 'E'] : ['T'];
       const vals = (x) => (league === 'mlb' ? [scoreOf(x), x.hits, x.errors] : [scoreOf(x)]);
@@ -1259,7 +1263,7 @@
       const mineId = sides.find((x) => isMine(T(x), names));
       if (!boxSide || !ids.includes(boxSide)) boxSide = (mineId && T(mineId).id) || ids[0];
       html += `<h3 class="sc label">${soccer ? 'Lineups' : 'Players'}</h3><div class="bx-toggle" role="tablist">${sides.map((x) =>
-        `<button type="button" role="tab" data-bx-side="${esc(T(x).id)}" aria-selected="${T(x).id === boxSide}">${esc(T(x).shortDisplayName || abbr(x))}</button>`).join('')}</div>`;
+        `<button type="button" role="tab" data-bx-side="${esc(T(x).id)}" aria-selected="${T(x).id === boxSide}">${esc(short(x))}</button>`).join('')}</div>`;
       for (const x of sides) {
         const tid = T(x).id;
         let inner = '';

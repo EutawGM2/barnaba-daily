@@ -11,7 +11,7 @@ import {
   setNewsWeights, setWeights, tradeDesk,
 } from './trade.js';
 
-const TABS = ['local', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
+const TABS = ['sports', 'markets', 'trade', 'local', 'film', 'tech', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
 const RESEARCH_LINKS = [
   ['IWSR', 'https://www.theiwsr.com/insight/'], ['NIQ', 'https://nielseniq.com/global/en/insights/'],

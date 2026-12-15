@@ -1,6 +1,6 @@
 name: Radar probe
 
-# Temporary: checks the free map, radar, satellite, alert, water and storm sources for the Weather map.
+# Temporary: checks the nowCOAST map layers for the Weather map.
 on:
   push:
     branches-ignore: [main]
@@ -12,12 +12,20 @@ jobs:
     steps:
       - name: Probe
         run: |
-          p() { code=$(curl -sS -m 25 -A "BarnabaDaily/1.0 (personal app)" -D h.txt -o b.bin -w '%{http_code}' "$2" || echo ERR)
-            echo "== $1 | $code | $(wc -c < b.bin) bytes | $(grep -i '^access-control-allow-origin' h.txt | tr -d '\r')"; }
-          for f in refd_0000 refd_0015 refd_1080; do p "hrrr-json-$f" "https://mesonet.agron.iastate.edu/data/gis/images/4326/hrrr/$f.json"; head -c 300 b.bin; echo; done
-          for m in 0015 0120 0240 0480 1080; do p "hrrr-tile-$m" "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F$m-0/7/36/48.png"; done
-          p nowcoast-caps "https://nowcoast.noaa.gov/geoserver/ows?service=WMS&request=GetCapabilities"
-          grep -o '<Name>[^<]*</Name>' b.bin | sed 's/<[^>]*>//g' | grep -i -E "lightning|ndfd|temp|wind|snow|smoke|flood|warn|precip|goes|radar|sst|water" | head -60
-          for s in 8574680 8575512 8573364 8571892 8577330 8571421 8557380 8570283 8594900 8638863 8573927 8632200 8551910 8575431; do
-            p "wt-$s" "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=$s&product=water_temperature&date=latest&units=english&time_zone=lst_ldt&format=json&application=barnaba_daily"
-            head -c 200 b.bin; echo; done
+          W="https://nowcoast.noaa.gov/geoserver/ows"
+          curl -sS -m 30 "$W?service=WMS&request=GetCapabilities" -o caps.xml
+          python3 - <<'PY'
+          import re
+          x=open('caps.xml').read()
+          for m in re.finditer(r'<Layer[^>]*>\s*<Name>([^<]*)</Name>\s*<Title>([^<]*)</Title>', x):
+              n=m.group(1)
+              if any(k in n for k in ['tropical','alerts','lightning','surface_temp','stofs','water_level','ndfd','wpc','qpf','snow','precip','flood','hazard']):
+                  print('L|', n, '|', m.group(2))
+          PY
+          B="-8600000,4600000,-8400000,4800000"
+          for L in lightning_detection:ldn_lightning_strike_density alerts:watches_warnings_advisories sea_surface_temperature:nasa_sport_sea_surface_temperature stofs3d:stofs3d_atlc_water_disturbance tropical_cyclones:tropical_cyclone_watches_warnings satellite:goes_visible_imagery; do
+            code=$(curl -sS -m 30 -o m.png -w '%{http_code}' "$W?service=WMS&version=1.1.1&request=GetMap&layers=$L&styles=&format=image/png&transparent=true&srs=EPSG:3857&bbox=$B&width=256&height=256")
+            echo "M| $L | $code | $(wc -c < m.png) | $(file -b m.png | cut -c1-60)"
+            [ "$(file -b m.png | cut -c1-3)" = "PNG" ] || head -c 300 m.png
+          done
+          curl -sS -m 30 "$W?service=WMS&version=1.1.1&request=GetFeatureInfo&layers=alerts:watches_warnings_advisories&query_layers=alerts:watches_warnings_advisories&info_format=application/json&srs=EPSG:3857&bbox=-9500000,3500000,-7500000,5500000&width=256&height=256&x=128&y=128" | head -c 600; echo

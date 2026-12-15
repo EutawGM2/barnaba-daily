@@ -286,9 +286,20 @@
     }).join('')}</section>`;
   }
 
+  // Thumbnails: about one story in seven (15%) in the lists gets a small photo, when its outlet sent one.
+  // The count runs down the whole page, so photos are spread out rather than bunched in one section.
+  const thumbs = { n: 0, shown: 0 };
+  const resetThumbs = () => { thumbs.n = 0; thumbs.shown = 0; };
+  function thumbHtml(s) {
+    thumbs.n++;
+    if (!/^https:\/\//.test(s.image || '') || thumbs.shown + 1 > Math.ceil(thumbs.n * 0.15)) return '';
+    thumbs.shown++;
+    return `<div class="thumb">${link(s, `<img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.closest('.thumb').remove()">`)}</div>`;
+  }
+
   function itemHtml(s, withSummary) {
     remember(s);
-    return `<article class="item" data-source="${esc(s.source || '')}">
+    return `<article class="item" data-source="${esc(s.source || '')}">${thumbHtml(s)}
       <h3>${link(s, esc(s.title))}</h3>
       ${withSummary && s.summary ? `<p>${esc(s.summary)}</p>` : ''}
       <div class="meta">${byline(s)}${actions(s)}</div>
@@ -392,6 +403,7 @@
   }
 
   function renderFront(d) {
+    resetThumbs();
     if (!d.lead && !(d.secondary || []).length) return emptyHtml();
     let html = briefingBoxHtml(store.get('bd-briefing', null)) + leadHtml(d.lead, d.lead ? TAB_NAMES[d.lead.tab] : '') + gridHtml(d.secondary, true);
     for (const sec of d.sections || []) {
@@ -425,6 +437,7 @@
   }
 
   function renderTab(tab, d) {
+    resetThumbs();
     const boxes = d.boxes || [];
     const sub = tab === 'sports' ? sportsSub('news') : '';
     if (!d.lead && !(d.stories || []).length && !boxes.some((b) => b.stories.length)) return sub + quickLinks(tab) + emptyHtml();

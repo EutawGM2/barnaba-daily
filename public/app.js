@@ -5,7 +5,7 @@
   // Filled in by the deploy workflow; "__APP_VERSION__" left as-is means a local test copy.
   const APP_VERSION = '__APP_VERSION__';
   const IS_DEV = APP_VERSION.indexOf('_') === 0;
-  const TABS = ['front', 'local', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
+  const TABS = ['front', 'sports', 'markets', 'trade', 'local', 'film', 'tech', 'world'];
   const TAB_NAMES = { front: 'Front Page', local: 'Local', world: 'Nation & World', trade: 'The Trade', sports: 'Sports Desk', markets: 'Markets', tech: 'Tech', film: 'Film' };
   const view = document.getElementById('view');
   const tabsNav = document.getElementById('tabs');

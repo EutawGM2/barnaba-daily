@@ -346,8 +346,11 @@ body.offline #view::before {
 .cell.live .c-top::before { content: '● '; color: var(--accent); }
 
 /* ---------- Scores (Sports Desk) ---------- */
-.subtabs { display: flex; width: max-content; margin: 14px 0 2px; border: 1px solid var(--ink); border-radius: 999px; overflow: hidden; }
-.subtabs a { padding: 6px 18px; font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; text-decoration: none; color: var(--ink); }
+.subtabs { display: flex; width: max-content; max-width: 100%; margin: 14px 0 2px; border: 1px solid var(--ink); border-radius: 999px; overflow: hidden; }
+.subtabs a { flex: 0 1 auto; min-width: 0; padding: 6px 18px; font-size: 13px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
+  text-decoration: none; color: var(--ink); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 460px) { .subtabs a { padding: 6px 11px; font-size: 12px; letter-spacing: .05em; } }
+@media (max-width: 359px) { .subtabs a { padding: 6px 8px; font-size: 11px; letter-spacing: 0; } }
 .subtabs a[aria-current] { background: var(--desk, var(--accent)); color: var(--paper); }
 .sb-leagues { display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 10px; scrollbar-width: none; }
 .sb-leagues::-webkit-scrollbar { display: none; }
@@ -562,10 +565,12 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .wxm-key .ramp { display: inline-block; vertical-align: middle; width: 150px; height: 8px; border-radius: 4px; }
 .wxm-key .dbz { background: linear-gradient(90deg, #9be1ff, #00c000 18%, #008a00 34%, #ffff00 50%, #ff9000 64%, #ff0000 78%, #c00000 88%, #ff00ff); }
 .wxm-key .ends { display: inline-flex; gap: 22px; margin-left: 8px; }
-.wxm-lab { background: none; border: 0; white-space: nowrap; text-align: center; transform: translate(-50%, -50%);
-  font: 600 13px var(--body); color: #111; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 6px #fff; }
-.wxm-lab b { display: block; font-size: 15px; }
-.wxm-lab small { display: block; font-size: 10px; font-weight: 600; }
+/* Each number sits in a small card on its town, so it reads clearly over radar colors in light or dark mode. */
+.wxm-lab { background: rgba(255, 255, 255, .94); border: 0; border-radius: 6px; padding: 2px 7px 3px; white-space: nowrap; text-align: center;
+  transform: translate(-50%, -50%); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); font: 600 13px/1.15 -apple-system, "Helvetica Neue", sans-serif; color: #111; }
+.wxm-lab b { display: block; font-size: 16px; font-weight: 700; }
+.wxm-lab small { display: block; font-size: 11px; font-weight: 500; color: #333; }
+.wxm-lab.err { white-space: normal; max-width: 200px; }
 .wxm-lab .arw { display: inline-block; font-style: normal; font-size: 16px; color: #2F6FB3; }
 .wxm-lab.pt-rain b { color: #2F6FB3; } .wxm-lab.pt-snow b { color: #3E9CCF; } .wxm-lab.pt-ice b { color: #7A4CC2; }
 .wxm-lab.pt-storm b { color: #C0392B; } .wxm-lab.pt-dry b { color: #777; font-weight: 400; }

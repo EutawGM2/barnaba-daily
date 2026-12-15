@@ -57,6 +57,7 @@
   ];
 
   let timeline = null, L = null, map = null, home = null, frames = [], frameAt = 0, timer = null, labelLayer = null, labelReq = 0;
+  let glPlaces = null, placeSource = null, placeIds = []; // the sharp map's town names, when it's on
   const pics = {}; // overlay key → Leaflet layer (not the radar frames)
 
   const dark = () => {
@@ -239,28 +240,90 @@
     return ['Dry', 'dry'];
   }
 
-  // An even spread of points across what's on screen (5 across, 6 down), asked for in one request.
-  function grid() {
-    const b = map.getBounds().pad(-0.08);
-    const n = b.getNorth(), s = b.getSouth(), w = b.getWest(), e = b.getEast();
-    const pts = [];
-    for (let r = 0; r < 6; r++) {
-      for (let c = 0; c < 5; c++) {
-        const lat = n - ((r + 0.5) / 6) * (n - s), lon = w + ((c + 0.5) / 5) * (e - w);
-        if (Math.abs(lat) < 85) pts.push([Math.round(lat * 100) / 100, Math.round(lon * 100) / 100]);
-      }
+  // Numbers go on towns and cities, never on a grid: the biggest places first, and only where a label fits without
+  // touching another one, the zoom buttons or the time stamp. The sharp map supplies the towns it knows about at
+  // this zoom; without it, a short list of the region's towns and the country's big cities.
+  const MAX_LABELS = 12;
+  const CLASS_RANK = { city: 0, town: 1, village: 2, suburb: 3, hamlet: 4 };
+  const TOWNS = [
+    ['Baltimore', 39.29, -76.61, 0], ['Washington', 38.9, -77.04, 0], ['Annapolis', 38.98, -76.49, 1], ['Wilmington', 39.74, -75.55, 1],
+    ['Dover', 39.16, -75.52, 1], ['Frederick', 39.41, -77.41, 1], ['Salisbury', 38.36, -75.6, 1], ['Hagerstown', 39.64, -77.72, 1],
+    ['Ocean City', 38.34, -75.08, 1], ['Easton', 38.77, -76.08, 2], ['Cambridge', 38.56, -76.08, 2], ['Columbia', 39.2, -76.86, 1],
+    ['Glen Burnie', 39.16, -76.62, 2], ['Severna Park', 39.07, -76.55, 2], ['Arnold', 39.03, -76.5, 3], ['Pasadena', 39.11, -76.57, 3],
+    ['Odenton', 39.08, -76.7, 3], ['Edgewater', 38.96, -76.55, 3], ['Kent Island', 38.95, -76.3, 3], ['Chestertown', 39.21, -76.07, 2],
+    ['Towson', 39.4, -76.6, 2], ['Bel Air', 39.54, -76.35, 2], ['Westminster', 39.58, -77, 2], ['Laurel', 39.1, -76.85, 2],
+    ['Bowie', 38.94, -76.73, 2], ['Waldorf', 38.62, -76.94, 2], ['Solomons', 38.32, -76.45, 3], ['Lexington Park', 38.27, -76.45, 2],
+    ['Rehoboth Beach', 38.72, -75.08, 2], ['Newark', 39.68, -75.75, 2], ['Elkton', 39.61, -75.83, 2], ['Rockville', 39.08, -77.15, 2],
+    ['Alexandria', 38.8, -77.05, 1], ['Fredericksburg', 38.3, -77.46, 1], ['Richmond', 37.54, -77.44, 0], ['Philadelphia', 39.95, -75.17, 0],
+    ['Harrisburg', 40.27, -76.88, 1], ['Lancaster', 40.04, -76.31, 1], ['York', 39.96, -76.73, 1], ['Atlantic City', 39.36, -74.42, 1],
+    ['Cape May', 38.94, -74.91, 2], ['Norfolk', 36.85, -76.29, 0], ['Charlottesville', 38.03, -78.48, 1], ['Winchester', 39.19, -78.16, 1],
+    ['New York', 40.71, -74, 0], ['Boston', 42.36, -71.06, 0], ['Pittsburgh', 40.44, -80, 0], ['Raleigh', 35.78, -78.64, 0],
+    ['Charlotte', 35.23, -80.84, 0], ['Atlanta', 33.75, -84.39, 0], ['Miami', 25.76, -80.19, 0], ['Orlando', 28.54, -81.38, 0],
+    ['Chicago', 41.88, -87.63, 0], ['Detroit', 42.33, -83.05, 0], ['Nashville', 36.16, -86.78, 0], ['New Orleans', 29.95, -90.07, 0],
+    ['Dallas', 32.78, -96.8, 0], ['Houston', 29.76, -95.37, 0], ['Denver', 39.74, -104.99, 0], ['Minneapolis', 44.98, -93.27, 0],
+    ['Kansas City', 39.1, -94.58, 0], ['Phoenix', 33.45, -112.07, 0], ['Los Angeles', 34.05, -118.24, 0], ['San Francisco', 37.77, -122.42, 0],
+    ['Seattle', 47.61, -122.33, 0], ['Salt Lake City', 40.76, -111.89, 0], ['St. Louis', 38.63, -90.2, 0], ['Buffalo', 42.89, -78.88, 0],
+  ];
+  function glTowns() {
+    return new Promise((ok) => {
+      let done = false;
+      const read = () => {
+        if (done) return;
+        done = true;
+        const seen = new Set(), out = [];
+        let feats = [];
+        try { feats = glPlaces.querySourceFeatures(placeSource, { sourceLayer: 'place' }); } catch { /* not ready */ }
+        for (const f of feats) {
+          const p = f.properties || {};
+          if (!(p.class in CLASS_RANK) || !f.geometry || f.geometry.type !== 'Point') continue;
+          const name = p['name:en'] || p.name_en || p.name;
+          if (!name || seen.has(name)) continue;
+          seen.add(name);
+          const [lon, lat] = f.geometry.coordinates;
+          out.push({ name, lat, lon, pr: CLASS_RANK[p.class] * 100 + (Number(p.rank) || 50) });
+        }
+        ok(out);
+      };
+      if (glPlaces.loaded()) read();
+      else { glPlaces.once('idle', read); setTimeout(read, 4000); }
+    });
+  }
+  async function towns(tall) {
+    // The map's towns plus the built-in list, which fills in when zoomed out (the map shows few towns then).
+    const list = glPlaces && placeSource ? await glTowns() : [];
+    const have = new Set(list.map((t) => t.name));
+    for (const [name, lat, lon, r] of TOWNS) if (!have.has(name)) list.push({ name, lat, lon, pr: r * 100 + 60 });
+    const size = map.getSize();
+    const taken = [[0, 0, 52, 96], [size.x - 190, 0, size.x, 46], [size.x - 250, size.y - 42, size.x, size.y]]; // zoom buttons, time stamp, credits
+    const out = [];
+    for (const t of list.sort((a, b) => a.pr - b.pr)) {
+      if (out.length >= MAX_LABELS) break;
+      const pt = map.latLngToContainerPoint([t.lat, t.lon]);
+      const w = Math.max(44, t.name.length * 7.4) + 20, h = tall ? 62 : 46;
+      const box = [pt.x - w / 2 - 5, pt.y - h / 2 - 5, pt.x + w / 2 + 5, pt.y + h / 2 + 5];
+      if (box[0] < 0 || box[1] < 0 || box[2] > size.x || box[3] > size.y) continue;
+      if (taken.some((b) => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]))) continue;
+      taken.push(box);
+      out.push(t);
     }
-    return pts;
+    return out;
+  }
+  // While numbers are showing, the map's own town names step aside (each number carries its town's name).
+  function mapTownNames(show) {
+    if (!glPlaces) return;
+    for (const id of placeIds) { try { glPlaces.setLayoutProperty(id, 'visibility', show ? 'visible' : 'none'); } catch { /* not loaded yet */ } }
   }
 
   async function drawLabels() {
     const kind = state().label;
     const req = ++labelReq;
     if (labelLayer) { map.removeLayer(labelLayer); labelLayer = null; }
+    mapTownNames(kind === 'none' || kind === 'bay');
     if (kind === 'none') return;
     const marks = [];
-    const put = (lat, lon, inner, cls = '') => marks.push(L.marker([lat, lon], { interactive: false, keyboard: false,
+    const putRaw = (lat, lon, inner, cls = '') => marks.push(L.marker([lat, lon], { interactive: false, keyboard: false,
       icon: L.divIcon({ className: `wxm-lab ${cls}`, html: inner, iconSize: null }) }));
+    const put = putRaw;
     try {
       if (kind === 'bay') {
         const got = await Promise.allSettled(BAY_STATIONS.map(([id]) => json('https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?'
@@ -272,7 +335,10 @@
           put(Number(m.lat), Number(m.lon), `<b class="${tclass(v)}">${Math.round(v)}°</b><small>${esc(BAY_STATIONS[i][1])}</small>`, 'water');
         });
       } else {
-        const pts = grid();
+        const places = await towns(['wind', 'snow', 'smoke'].includes(kind)); // these cards have three lines
+        if (req !== labelReq || !map) return;
+        if (!places.length) return;
+        const pts = places.map((t) => [Math.round(t.lat * 100) / 100, Math.round(t.lon * 100) / 100]);
         const lat = pts.map((p) => p[0]).join(','), lon = pts.map((p) => p[1]).join(',');
         const aq = kind === 'aqi' || kind === 'smoke';
         const u = aq
@@ -282,7 +348,9 @@
         let rows = await json(u);
         if (!Array.isArray(rows)) rows = [rows];
         rows.forEach((r, i) => {
-          const c = r.current || {}, [la, lo] = pts[i] || [r.latitude, r.longitude];
+          const c = r.current || {}, [la, lo] = places[i] ? [places[i].lat, places[i].lon] : [r.latitude, r.longitude];
+          const town = places[i] ? `<small>${esc(places[i].name)}</small>` : '';
+          const put = (a, b, inner, cls) => putRaw(a, b, inner + town, cls);
           if (kind === 'temp' && typeof c.temperature_2m === 'number') put(la, lo, `<b class="${tclass(c.temperature_2m)}">${Math.round(c.temperature_2m)}°</b>`);
           if (kind === 'wind' && typeof c.wind_speed_10m === 'number') {
             put(la, lo, `<i class="arw" style="transform:rotate(${(c.wind_direction_10m + 180) % 360}deg)">↑</i><b>${Math.round(c.wind_speed_10m)}</b><small>g${Math.round(c.wind_gusts_10m)}</small>`);
@@ -384,7 +452,12 @@
       // The night style names a fill pattern it doesn't ship; a blank one keeps the console quiet.
       const gl = base.getMaplibreMap();
       gl.on('styleimagemissing', (e) => { if (!gl.hasImage(e.id)) gl.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
-      L.maplibreGL({ interactive: false, pane: 'labels', style: { ...st, layers: labels } }).addTo(m);
+      const top = L.maplibreGL({ interactive: false, pane: 'labels', style: { ...st, layers: labels } }).addTo(m);
+      glPlaces = top.getMaplibreMap();
+      const towns = labels.filter((l) => l['source-layer'] === 'place' && !/state|country|continent/.test(l.id));
+      placeIds = towns.map((l) => l.id);
+      placeSource = towns.length ? towns[0].source : null;
+      if (state().label !== 'none') drawLabels(); // now they can sit on the map's own towns
     }).catch((e) => {
       console.warn('sharp map unavailable', e);
       if (map === m) rasterBase(m);

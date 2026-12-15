@@ -8,7 +8,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const UNITS = 'temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FNew_York';
   const FRESH = 10 * 60 * 1000; // ask again after 10 minutes
-  const SUBS = [['overview', 'Overview'], ['forecast', 'Forecast'], ['radar', 'Radar']];
+  const SUBS = [['overview', 'Overview'], ['forecast', 'Forecast'], ['radar', 'Radar'], ['activities', 'Activities'], ['marine', 'Marine']];
 
   // ---------- fetching ----------
   function urls(p) {
@@ -19,7 +19,7 @@
         + 'wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,dew_point_2m,uv_index'
         + '&minutely_15=precipitation,rain,snowfall,precipitation_probability,weather_code'
         + '&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,snowfall,weather_code,cloud_cover,'
-        + 'wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,dew_point_2m,uv_index,visibility,pressure_msl,is_day'
+        + 'wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,dew_point_2m,uv_index,visibility,pressure_msl,is_day,soil_temperature_6cm'
         + '&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,'
         + 'daylight_duration,uv_index_max,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,'
         + 'wind_direction_10m_dominant',
@@ -613,7 +613,7 @@
   }
 
   // ---------- the page ----------
-  const subNav = (on) => `<nav class="subtabs" aria-label="Weather">${SUBS.map(([k, n]) =>
+  const subNav = (on) => `<nav class="subtabs scroll" aria-label="Weather">${SUBS.map(([k, n]) =>
     `<a href="#weather${k === 'overview' ? '' : `/${k}`}"${k === on ? ' aria-current="page"' : ''}>${esc(n)}</a>`).join('')}</nav>`;
 
   function alertsHtml(alerts) {
@@ -633,12 +633,22 @@
     const alerts = alertsHtml(live && live.weather && live.weather.alerts);
     if (lastSub === 'radar') { drawRadar(head + alerts, d); return; }
     if (window.BDWxMap) window.BDWxMap.unmount();
+    const more = window.BDWxMore;
     let body;
-    try { body = lastSub === 'forecast' ? forecast(d) : overview(d); } catch (e) { body = `<p class="muted">Couldn’t read the forecast (${esc(e.message)}).</p>`; }
+    try {
+      body = lastSub === 'forecast' ? forecast(d) : lastSub === 'activities' && more ? more.activities(d)
+        : lastSub === 'marine' && more ? more.marineShell() : overview(d);
+    } catch (e) { body = `<p class="muted">Couldn’t read the forecast (${esc(e.message)}).</p>`; }
     drawnW = W();
     viewEl.innerHTML = `${head}${alerts}${body}<p class="wxd-src">Forecast: Open-Meteo (NOAA GFS, HRRR and other models) · Alerts: National Weather Service ·
       ${d.stale ? 'Offline copy, ' : ''}updated ${age < 1 ? 'just now' : `${age} min ago`}.</p>`;
+    if (lastSub === 'activities' && more) more.fillWeekend();
+    if (lastSub === 'marine' && more) more.fillMarine(marineForce);
+    marineForce = false;
+    const on = viewEl.querySelector('.subtabs [aria-current]');
+    if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
   }
+  let marineForce = false;
 
   // The Radar page: the map library and the map code load only the first time it's opened.
   let mapReady = null;
@@ -680,7 +690,8 @@
   }
 
   async function show(view, sub, force) {
-    if (force) mountedFor = null;
+    if (force) { mountedFor = null; marineForce = true; }
+    if (sub === 'activities' && window.BDWxMore) window.BDWxMore.loadPrefs().then(() => { if (lastSub === 'activities') draw(); });
     viewEl = view;
     lastSub = SUBS.some(([k]) => k === sub) ? sub : 'overview';
     const want = lastSub;
@@ -746,5 +757,6 @@
     }, 250);
   });
 
-  window.BDWeather = { show, outlook, frame, moon, outdoorScore, describe, leave: () => { mountedFor = null; if (window.BDWxMap) window.BDWxMap.unmount(); } };
+  window.BDWeather = { show, outlook, frame, moon, outdoorScore, describe, redraw: () => draw(),
+    H: { deg, r0, clock, compass, inches, tclass, glyph, describe, dayName, monthDay, hourTag, aqiWord, frame, moon },  leave: () => { mountedFor = null; if (window.BDWxMap) window.BDWxMap.unmount(); } };
 })();

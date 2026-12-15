@@ -147,6 +147,20 @@ async function route(request, env, url, ctx) {
     return json({ place, weather });
   }
 
+  // Weather settings (walk times, school times, which activities show). Personal, so kept in D1, not in the code.
+  if (path === '/api/weather/prefs' && method === 'GET') {
+    const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'wx_prefs'").first();
+    let prefs = null;
+    try { prefs = r ? JSON.parse(r.value) : null; } catch { prefs = null; }
+    return json({ prefs });
+  }
+  if (path === '/api/weather/prefs' && method === 'POST') {
+    const b = await body(request);
+    const s = JSON.stringify(b.prefs || {});
+    if (s.length > 4000) return json({ error: 'too_big' }, 400);
+    await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('wx_prefs', ?)").bind(s).run();
+    return json({ prefs: b.prefs || {} });
+  }
   if (path === '/api/weather/place' && method === 'POST') {
     const place = await setPlace(env, await body(request));
     if (!place) return json({ error: 'bad_place' }, 400);

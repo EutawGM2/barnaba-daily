@@ -42,6 +42,13 @@ BOX_NAMES = {
     "schools": "Anne Arundel County public schools, their calendar, and Benfield Elementary and its feeder schools",
     "bay": "The Chesapeake Bay, local rivers, the environment, and parks and recreation in Anne Arundel County",
     "streaming": "The streaming business: services, subscribers, deals, strategy and what is coming to streaming",
+    "market": "Market watch for a beer distributor in Maryland, DC and Delaware: liquor licenses and liquor board "
+              "actions, bar, restaurant, brewery and taproom openings, closings and ownership changes, grocery and "
+              "convenience store openings, apartment and mixed-use projects, hotels, venues, stadium concessions, "
+              "festivals, big events, tourism and local alcohol laws. Stories from other regions are off-topic",
+    "opps": "Possible new suppliers for a beer and beverage-alcohol distributor: brands expanding distribution or "
+            "seeking distributors, changing distributors, short on supply, showing strong sales, entering the US, "
+            "or winning chain placements. Stories that are not about a drinks brand's distribution or sales are off-topic",
 }
 TAB_NAMES = {"sports": "Sports", "local": "Local news for Severna Park, Arnold, Millersville, Pasadena, Annapolis, "
              "Anne Arundel County, Baltimore and Maryland. Stories about other states, national politics, obituaries, "

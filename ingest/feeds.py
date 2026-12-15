@@ -297,6 +297,49 @@ FEEDS += [
           "film", "GN streaming business", days=3, section="streaming"),
 ]
 
+# ---------- The Trade: market watch for MD, DC and DE, and supplier opportunities ----------
+# Market watch (section "market") feeds the dashboard's Market Intelligence and Risk Monitor; opportunity searches
+# (section "opps") feed the Opportunities page. The AI sorts and scores them (see trade_desk.py).
+MKT = '(Maryland OR Baltimore OR Annapolis OR "Washington DC" OR "D.C." OR Delaware OR Wilmington OR Rehoboth)'
+MID = '(Maryland OR Virginia OR Pennsylvania OR Delaware OR "New Jersey" OR "Washington, D.C." OR "Mid-Atlantic" OR "West Virginia")'
+BEV = '(beer OR brewery OR seltzer OR cocktail OR "non-alcoholic" OR cider OR spirits OR RTD)'
+
+
+def market(query, name, days=3, **extra):
+    return gnews(query, "trade", name, days=days, section="market", every_hours=2 if days < 7 else 6,
+                 reason="Market watch: MD, DC and DE.", **extra)
+
+
+def opp(query, name, days=7, **extra):
+    return gnews(query, "trade", name, days=days, section="opps", reason="A possible supplier opportunity.", **extra)
+
+
+FEEDS += [
+    market(f'("liquor license" OR "alcohol license" OR "beer and wine license") (application OR transfer OR hearing OR approved) {MKT}', "GN mkt licenses"),
+    market(f'("liquor board" OR "board of license commissioners" OR "alcoholic beverage" board) (agenda OR hearing OR approves OR denies) {MKT}', "GN mkt liquor boards", days=7),
+    market(f'(brewery OR taproom OR brewpub) (opening OR expansion OR closing OR closes OR new OR anniversary) {MKT}', "GN mkt breweries"),
+    market(f'(restaurant OR bar OR tavern) (closing OR closed OR "last day" OR "shutting down") {MKT}', "GN mkt closures"),
+    market(f'(bar OR restaurant OR brewery OR "liquor store") ("new owner" OR "new ownership" OR "has been sold" OR acquired OR "changes hands") {MKT}', "GN mkt ownership", days=7),
+    market(f'(grocery OR supermarket OR "convenience store" OR Wegmans OR "Total Wine" OR Sheetz OR Wawa OR "Royal Farms" OR Aldi OR "Harris Teeter") (opening OR "new store" OR expansion OR "breaks ground") {MKT}', "GN mkt retail", days=7),
+    market(f'(apartments OR "mixed-use" OR "town center") (approved OR "breaks ground" OR opening OR proposed) (Baltimore OR Annapolis OR "Anne Arundel" OR Howard OR "Prince George\'s" OR Montgomery OR "Washington DC" OR Wilmington)', "GN mkt development", days=7),
+    market(f'hotel (opening OR opens OR "will open" OR "breaks ground") {MKT}', "GN mkt hotels", days=7),
+    market(f'("concert venue" OR amphitheater OR arena OR "music venue" OR "entertainment venue" OR "food hall") (opening OR new OR plans) {MKT}', "GN mkt venues", days=7),
+    market('("M&T Bank Stadium" OR "Camden Yards" OR "Nationals Park" OR "Capital One Arena" OR "Audi Field" OR "Northwest Stadium" OR "CFG Bank Arena") (concessions OR beer OR vendor OR menu)', "GN mkt stadiums", days=7),
+    market(f'("beer festival" OR "beer fest" OR "brew fest" OR "wine festival" OR "craft beer week") {MKT}', "GN mkt festivals", days=14),
+    market(f'(tourism OR visitors) (record OR forecast OR projections OR expected OR spending) {MKT}', "GN mkt tourism", days=14),
+    market('(Preakness OR "Army-Navy" OR "World Cup" OR "Sail Baltimore" OR "Fleet Week" OR "Commanders" OR "Final Four" OR "All-Star") (Baltimore OR Annapolis OR "Washington DC") crowd OR visitors OR economic', "GN mkt big events", days=7),
+    market('(beer OR wine OR alcohol) (distribution OR "franchise law" OR "three-tier" OR delivery OR "self-distribution" OR "chain store") (bill OR law OR regulation OR legislature) (Maryland OR Delaware OR "D.C. Council")', "GN mkt distribution law", days=7),
+
+    opp(f'{BEV} ("expands distribution" OR "expanding distribution" OR "now available in" OR "launches in" OR "enters") {MID}', "GN opps Mid-Atlantic"),
+    opp(f'("seeking distribution" OR "looking for distributors" OR "seeking distributors" OR "distributor partners" OR "open territories") {BEV}', "GN opps seeking", days=14),
+    opp(f'("new distributor" OR "switches distributors" OR "distribution agreement" OR "signs with" OR "new wholesaler" OR "distribution partnership") {BEV}', "GN opps distributor changes"),
+    opp(f'("out of stock" OR shortage OR "supply issues" OR "can\'t keep up" OR "sold out") {BEV} brand', "GN opps availability", days=14),
+    opp(f'("fastest-growing" OR "top-selling" OR "sales growth" OR "dollar sales" OR Circana OR NIQ OR "velocity") {BEV} brand', "GN opps performance", days=14),
+    opp('("U.S. launch" OR "enters the U.S." OR "US market" OR "American market" OR "launches in the US") (beer OR lager OR spirits OR "non-alcoholic" OR sake OR soju OR cider OR RTD)', "GN opps imports", days=14),
+    opp(f'("Total Wine" OR Wegmans OR Kroger OR Target OR Costco OR "Whole Foods" OR Walmart OR Giant OR Safeway OR "7-Eleven") (rollout OR "now available" OR placement OR authorization OR "national distribution") {BEV}', "GN opps chain authorizations", days=14),
+]
+
+
 # Watchlist teams: how to search for them and the words that mark a story as being about them.
 # A story counts if its headline or summary contains the team's name or one of these words.
 TEAMS = {

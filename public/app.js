@@ -286,13 +286,13 @@
     }).join('')}</section>`;
   }
 
-  // Thumbnails: about one story in seven (15%) in the lists gets a small photo, when its outlet sent one.
+  // Thumbnails: up to 40% of the stories in the lists get a small photo, when there is one for the story.
   // The count runs down the whole page, so photos are spread out rather than bunched in one section.
   const thumbs = { n: 0, shown: 0 };
   const resetThumbs = () => { thumbs.n = 0; thumbs.shown = 0; };
   function thumbHtml(s) {
     thumbs.n++;
-    if (!/^https:\/\//.test(s.image || '') || thumbs.shown + 1 > Math.ceil(thumbs.n * 0.15)) return '';
+    if (!/^https:\/\//.test(s.image || '') || thumbs.shown + 1 > Math.ceil(thumbs.n * 0.4)) return '';
     thumbs.shown++;
     return `<div class="thumb">${link(s, `<img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.closest('.thumb').remove()">`)}</div>`;
   }

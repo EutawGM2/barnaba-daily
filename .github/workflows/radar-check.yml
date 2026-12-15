@@ -35,11 +35,14 @@ jobs:
             await page.waitForTimeout(6000);
             console.log('WHEN', await page.locator('#wxm-when').innerText(), 'labels', await page.locator('.wxm-lab').count());
             await page.locator('.wxm-wrap').screenshot({ path: 'a.png' });
-            await page.click('[data-wxm-layer="future"]'); await page.waitForTimeout(1500);
+            page.on('response', (r) => { if (r.url().includes('tidesandcurrents')) r.text().then((t) => console.log('TIDE', r.status(), t.slice(0, 120))).catch(() => {}); });
+            page.on('console', (m) => console.log('CONSOLE', m.type(), m.text().slice(0, 200)));
+            await page.click('[data-wxm-layer="future"]'); await page.waitForTimeout(5000);
+            console.log('MAX', await page.locator('#wxm-slider').getAttribute('max'));
             await page.locator('#wxm-slider').fill(String(Number(await page.locator('#wxm-slider').getAttribute('max')) - 4));
             await page.click('[data-wxm-layer="sat"]'); await page.click('[data-wxm-label="bay"]'); await page.click('[data-wxm-go="mdde"]');
             await page.waitForTimeout(12000);
-            console.log('WHEN2', await page.locator('#wxm-when').innerText(), 'labels', await page.locator('.wxm-lab').count());
+            console.log('WHEN2', await page.locator('#wxm-when').innerText(), 'labels', await page.locator('.wxm-lab').count(), await page.evaluate(() => localStorage.getItem('bd-wxm')));
             await page.locator('.wxm-wrap').screenshot({ path: 'b.png' });
             console.log('BAD', JSON.stringify(bad.slice(0, 20)));
             await b.close();

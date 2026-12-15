@@ -1,0 +1,31 @@
+name: Weather probe
+
+# Temporary: fetches sample forecasts for Severna Park so the Weather tab can be built and tested.
+on:
+  push:
+    branches-ignore: [main]
+    paths: [".github/workflows/weather-probe.yml"]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch samples
+        run: |
+          L="latitude=39.0704&longitude=-76.5452&timezone=America/New_York&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch"
+          F="https://api.open-meteo.com/v1/forecast?$L&past_days=1&forecast_days=16&forecast_minutely_15=8"
+          F="$F&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,dew_point_2m,uv_index"
+          F="$F&minutely_15=precipitation,rain,snowfall,precipitation_probability,weather_code"
+          F="$F&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,rain,snowfall,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,relative_humidity_2m,dew_point_2m,uv_index,visibility,pressure_msl,is_day"
+          F="$F&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,daylight_duration,uv_index_max,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant"
+          A="https://air-quality-api.open-meteo.com/v1/air-quality?latitude=39.0704&longitude=-76.5452&timezone=America/New_York&forecast_days=2&current=us_aqi,us_aqi_pm2_5,us_aqi_pm10,us_aqi_ozone,us_aqi_nitrogen_dioxide,pm2_5,pm10,ozone&hourly=us_aqi"
+          E1="https://ensemble-api.open-meteo.com/v1/ensemble?$L&models=gfs05&forecast_days=35&temporal_resolution=hourly_6&hourly=temperature_2m,precipitation"
+          E2="https://ensemble-api.open-meteo.com/v1/ensemble?$L&models=gfs05&forecast_days=35&daily=temperature_2m_max,temperature_2m_min,precipitation_sum"
+          i=0
+          for U in "$F" "$A" "$E1" "$E2"; do
+            i=$((i+1))
+            curl -sS -D h$i.txt -o b$i.json -H "Origin: https://barnaba-daily.nfl-betting-hq.workers.dev" "$U" || true
+            echo "== $i $(head -1 h$i.txt) size=$(wc -c < b$i.json) $(grep -i access-control-allow-origin h$i.txt)"
+            head -c 400 b$i.json; echo
+            echo "SAMPLE-BEGIN $i"; gzip -9c b$i.json | base64 -w 200 | sed 's/^/S| /'; echo "SAMPLE-END $i"
+          done

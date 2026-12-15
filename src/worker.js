@@ -5,6 +5,7 @@ import { sendPush } from './push.js';
 import { makeReader } from './reader.js';
 import { handleEmail } from './newsletters.js';
 import { getPlace, nameForPoint, searchPlaces, setPlace } from './weather.js';
+import { sportsProxy } from './sports.js';
 
 const TABS = ['sports', 'film', 'tech', 'markets', 'trade', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
@@ -77,6 +78,9 @@ async function route(request, env, url, ctx) {
     if (!TABS.includes(tab)) return json({ error: 'unknown_tab' }, 400);
     return json(await tabPage(env, tab), 200, 60);
   }
+
+  // Scores tab: ESPN scoreboards and box scores, passed through (see src/sports.js).
+  if (path.startsWith('/api/sports/') && method === 'GET') return (await sportsProxy(url)) || json({ error: 'not_found' }, 404);
 
   if (path === '/api/live' && method === 'GET') {
     const [nfl, other, mk, weather, recent] = await Promise.all([

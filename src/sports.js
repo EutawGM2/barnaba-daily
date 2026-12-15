@@ -1,0 +1,54 @@
+// Scores tab: ESPN's public scoreboards and box scores, passed straight through to the phone.
+// The Worker only checks the request and streams ESPN's answer back (no parsing), so it stays far under
+// the free plan's 10 ms of CPU however big a box score is. The phone turns it into the scores page.
+const ESPN = 'https://site.api.espn.com/apis/site/v2/sports';
+const UA = { 'user-agent': 'BarnabaDaily/1.0 (personal news app)' };
+
+export const LEAGUES = {
+  nfl: 'football/nfl',
+  mlb: 'baseball/mlb',
+  nba: 'basketball/nba',
+  ncaaf: 'football/college-football',
+  ncaab: 'basketball/mens-college-basketball',
+};
+// Competitions the US men's national team plays in (friendlies, Nations League, Gold Cup, World Cup and qualifying).
+export const USMNT_LEAGUES = ['fifa.friendly', 'concacaf.nations.league', 'concacaf.gold', 'fifa.world', 'fifa.worldq.concacaf'];
+
+const OK = {
+  league: (v) => v in LEAGUES || (v.startsWith('soccer:') && USMNT_LEAGUES.includes(v.slice(7))),
+  dates: (v) => /^\d{8}(-\d{8})?$/.test(v),
+  event: (v) => /^\d{1,12}$/.test(v),
+  groups: (v) => /^\d{1,3}$/.test(v),
+  limit: (v) => /^\d{1,3}$/.test(v),
+};
+
+// GET /api/sports/scoreboard?league=nfl[&dates=20261215][&groups=80][&limit=200]
+// GET /api/sports/summary?league=nfl&event=401772000
+export async function sportsProxy(url) {
+  const kind = url.pathname.split('/')[3];
+  if (kind !== 'scoreboard' && kind !== 'summary') return null;
+  const p = url.searchParams;
+  const league = p.get('league') || '';
+  if (!OK.league(league)) return bad('unknown_league');
+  const path = league.startsWith('soccer:') ? `soccer/${league.slice(7)}` : LEAGUES[league];
+  const q = new URLSearchParams();
+  const keep = kind === 'summary' ? ['event'] : ['dates', 'groups', 'limit'];
+  for (const k of keep) {
+    const v = p.get(k);
+    if (v == null) continue;
+    if (!OK[k](v)) return bad(`bad_${k}`);
+    q.set(k, v);
+  }
+  if (kind === 'summary' && !q.has('event')) return bad('bad_event');
+  // A short shared cache, so refreshing every 30 seconds never hits ESPN more than about twice a minute.
+  const live = kind === 'scoreboard' || !p.has('final');
+  const res = await fetch(`${ESPN}/${path}/${kind}?${q}`, { headers: UA, cf: { cacheTtl: live ? 20 : 3600, cacheEverything: true } });
+  return new Response(res.body, {
+    status: res.ok ? 200 : 502,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
+function bad(error) {
+  return new Response(JSON.stringify({ error }), { status: 400, headers: { 'content-type': 'application/json' } });
+}

@@ -21,7 +21,7 @@ const OK = {
   groups: (v) => /^\d{1,3}$/.test(v),
   limit: (v) => /^\d{1,3}$/.test(v),
   team: (v) => /^\d{1,6}$/.test(v),
-  week: (v) => /^\d{1,2}$/.test(v),
+  week: (v) => /^\d{1,3}$/.test(v),
   seasontype: (v) => /^[1-4]$/.test(v),
 };
 

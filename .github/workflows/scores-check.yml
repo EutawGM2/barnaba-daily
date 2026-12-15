@@ -42,16 +42,23 @@ jobs:
           URL: ${{ steps.up.outputs.url }}
         run: |
           sleep 10
-          get() { curl -sS --max-time 60 "$URL/api/sports/$1" -o out.json -w "%{http_code} %{size_download}"; }
-          sample() { echo "SAMPLE-BEGIN $1"; jq -c "$2" out.json | gzip -9 | base64 -w 900 | sed 's/^/S| /'; echo "SAMPLE-END $1"; }
-          for l in nfl nba mlb ncaaf ncaab; do echo "$l scoreboard: $(get "scoreboard?league=$l") events=$(jq '.events|length' out.json)"; done
-          echo "nfl week 13: $(get "scoreboard?league=nfl&week=13&seasontype=2") $(jq -c '{week: .week.number, games: [.events[] | "\(.shortName) \(.status.type.shortDetail)"][0:3]}' out.json)"
-          sample nfl-cal '{calendar: [.leagues[0].calendar[] | {label, value, startDate, endDate, entries: [.entries[]? | {label, value, startDate, endDate}]}]}'
-          echo "ncaaf bowls: $(get "scoreboard?league=ncaaf&groups=80&week=1&seasontype=3") $(jq -c '{week: .week.number, n: (.events|length)}' out.json)"
-          sample ncaaf-cal '{calendar: [.leagues[0].calendar[] | {label, value, startDate, endDate, entries: [.entries[]? | {label, value, startDate, endDate}]}]}'
-          echo "usa schedule: $(get "schedule?league=soccer:fifa.friendly&team=660")"
-          sample usa-sched '{team, events: .events[-2:]}'
-          echo "usa box: $(get "summary?league=soccer:fifa.friendly&event=401930977&final=1")"
-          sample usa-box '{header, boxscore, keyEvents, gameInfo, rosters: (.rosters // [] | map(.roster |= .[0:3])), format, keys: keys}'
-          echo "usa board: $(get "scoreboard?league=soccer:fifa.friendly")"
-          sample usa-board '.'
+          # Each answer is checked, then printed in the log (packed small) so the screens can be tested against real data.
+          keep() { # name, path
+            code=$(curl -sS --max-time 60 "$URL/api/sports/$2" -o out.json -w "%{http_code} %{size_download}")
+            echo "$1: $code $(jq -c '{events: (.events // [] | length), box: (.boxscore != null), state: (.header.competitions[0].status.type.state // null)}' out.json 2>/dev/null)"
+            echo "SAMPLE-BEGIN $1"; jq -c 'del(.plays, .drives, .news, .article, .videos, .commentary, .standings, .winprobability, .atBats, .playsMap, .injuries, .againstTheSpread, .seasonseries, .lastFiveGames, .headToHeadGames)' out.json | gzip -9 | base64 -w 900 | sed 's/^/S| /'; echo "SAMPLE-END $1"
+          }
+          pick() { jq -r --arg s "$1" '[.events[]? | select(.status.type.state==$s)][0].id // empty' "$2"; }
+          for l in nfl nba ncaab; do keep "b-$l" "scoreboard?league=$l"; cp out.json "b-$l.json"; done
+          keep b-ncaaf "scoreboard?league=ncaaf&groups=80&limit=300"; cp out.json b-ncaaf.json
+          keep b-mlb "scoreboard?league=mlb&dates=20260915"; cp out.json b-mlb.json
+          for l in nfl nba ncaab; do
+            for st in in post pre; do ev=$(pick $st "b-$l.json"); [ -n "$ev" ] && keep "s-$l-$st" "summary?league=$l&event=$ev"; done
+          done
+          ev=$(pick post b-mlb.json); [ -n "$ev" ] && keep s-mlb-post "summary?league=mlb&event=$ev"
+          ev=$(pick pre b-ncaaf.json); [ -n "$ev" ] && keep s-ncaaf-pre "summary?league=ncaaf&event=$ev"
+          for c in fifa.world fifa.worldq.concacaf concacaf.nations.league concacaf.gold fifa.friendly; do keep "u-$c" "schedule?league=soccer:$c&team=660"; done
+          keep s-usa-post "summary?league=soccer:fifa.friendly&event=401930977"
+          echo "bad league: $(curl -sS "$URL/api/sports/scoreboard?league=nhl" -w ' %{http_code}')"
+          echo "bad event: $(curl -sS "$URL/api/sports/summary?league=nfl&event=abc" -w ' %{http_code}')"
+          echo "bad team: $(curl -sS "$URL/api/sports/schedule?league=soccer:all&team=x" -w ' %{http_code}')"

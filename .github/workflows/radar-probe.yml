@@ -1,0 +1,51 @@
+name: Radar probe
+
+# Temporary: checks the free map, radar, satellite, alert, water and storm sources for the Weather map.
+on:
+  push:
+    branches-ignore: [main]
+    paths: [".github/workflows/radar-probe.yml"]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe
+        run: |
+          O="Origin: https://barnaba-daily.nfl-betting-hq.workers.dev"
+          p() { # name url
+            code=$(curl -sS -m 20 -A "BarnabaDaily/1.0 (personal app)" -H "$O" -D h.txt -o b.bin -w '%{http_code}' "$2" || echo ERR)
+            echo "== $1 | $code | $(wc -c < b.bin) bytes | $(grep -i '^content-type' h.txt | tr -d '\r') | $(grep -i '^access-control-allow-origin' h.txt | tr -d '\r')"
+            file b.bin | cut -c1-120
+          }
+          z=7; x=36; y=48
+          p carto-light "https://a.basemaps.cartocdn.com/light_all/$z/$x/$y.png"
+          p carto-dark "https://a.basemaps.cartocdn.com/dark_all/$z/$x/$y.png"
+          p carto-labels "https://a.basemaps.cartocdn.com/light_only_labels/$z/$x/$y.png"
+          p osm "https://tile.openstreetmap.org/$z/$x/$y.png"
+          p iem-n0q "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/$z/$x/$y.png"
+          p iem-n0q-m30 "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913-m30m/$z/$x/$y.png"
+          p iem-hrrr-f60 "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F0060-0/$z/$x/$y.png"
+          p iem-hrrr-json "https://mesonet.agron.iastate.edu/api/1/iemre/hrrr_refd.json"
+          p iem-n0q-json "https://mesonet.agron.iastate.edu/data/gis/images/4326/USCOMP/n0q_0.json"
+          head -c 400 b.bin; echo
+          p iem-ridge-json "https://mesonet.agron.iastate.edu/json/tms.json"
+          head -c 1500 b.bin | tr ',' '\n' | grep -i -E "hrrr|n0q|goes|ref" | head -20
+          p rainviewer "https://api.rainviewer.com/public/weather-maps.json"
+          head -c 700 b.bin; echo
+          p gibs-goes "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_GeoColor/default/default/GoogleMapsCompatible_Level7/$z/$y/$x.png"
+          p gibs-goes-band13 "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/GOES-East_ABI_Band13_Clean_Infrared/default/default/GoogleMapsCompatible_Level6/6/24/18.png"
+          p iem-goes "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/goes-east-ir-4km-900913/$z/$x/$y.png"
+          p nws-alerts "https://api.weather.gov/alerts/active?area=MD"
+          head -c 300 b.bin; echo
+          p tides-wtemp "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=8575512&product=water_temperature&date=latest&units=english&time_zone=lst_ldt&format=json&application=barnaba_daily"
+          head -c 300 b.bin; echo
+          p tides-pred "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?station=8575512&product=predictions&datum=MLLW&interval=hilo&date=today&range=48&units=english&time_zone=lst_ldt&format=json&application=barnaba_daily"
+          p nhc-storms "https://www.nhc.noaa.gov/CurrentStorms.json"
+          head -c 300 b.bin; echo
+          p om-multi "https://api.open-meteo.com/v1/forecast?latitude=39.07,39.29,38.97&longitude=-76.55,-76.61,-76.49&current=temperature_2m,wind_speed_10m,wind_direction_10m,weather_code,snow_depth&temperature_unit=fahrenheit&wind_speed_unit=mph"
+          head -c 300 b.bin; echo
+          p om-aq-multi "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=39.07,39.29&longitude=-76.55,-76.61&current=us_aqi,pm2_5"
+          head -c 300 b.bin; echo
+          p hms-smoke "https://satepsanone.nesdis.noaa.gov/pub/FIRE/web/HMS/Smoke_Polygons/KML/2026/12/hms_smoke20261214.kml"
+          p nowcoast-wms "https://nowcoast.noaa.gov/geoserver/observations/weather_radar/ows?service=WMS&request=GetCapabilities"

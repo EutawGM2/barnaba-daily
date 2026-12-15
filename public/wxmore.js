@@ -530,7 +530,7 @@
         <p><span class="lvl lvl-${level[0]}"><i aria-hidden="true"></i>${esc(level[1])}</span></p>
         <p class="wxd-note">Now ${Math.round(bw.current.wind_speed_10m)} mph ${esc(H.compass(bw.current.wind_direction_10m))}, gusts ${Math.round(bw.current.wind_gusts_10m)}.
           Strongest ahead in the next 24 hours: gusts to ${Math.round(peak)} mph around ${esc(H.clock(at))}; this is a forecast guide; the Maryland Transportation Authority sets the actual restrictions.
-          <a href="https://mdta.maryland.gov/Bay_Bridge/Bay_Bridge_Home.html" target="_blank" rel="noopener">MDTA Bay Bridge</a></p></section>`;
+          <a href="https://mdta.maryland.gov/" target="_blank" rel="noopener">Maryland Transportation Authority</a></p></section>`;
     }
 
     // Each place.
@@ -563,7 +563,7 @@
     el.innerHTML = `${adv}${bridge}${cards}
       <section class="wxd-card" aria-label="Marine forecasts"><h2 class="sc label">Official Marine Forecasts</h2>${zfc || '<p class="muted">Not available right now.</p>'}</section>
       <section class="wxd-card" aria-label="Swimming"><h2 class="sc label">Swimming &amp; Water Quality</h2>
-        <p>Beach closures and bacteria advisories: <a href="https://healthybeaches.maryland.gov/" target="_blank" rel="noopener">Maryland Healthy Beaches</a>.
+        <p>Beach closures and bacteria advisories: <a href="https://mde.maryland.gov/programs/Water/MHB/Pages/Maryland-Healthy-Beaches-Home.aspx" target="_blank" rel="noopener">Maryland Healthy Beaches</a>.
         ${month >= 6 && month <= 9 ? 'Sea nettles (jellyfish) are common in the Bay from June to September, especially in saltier water south of the Bay Bridge; no official daily forecast is published.' : 'Jellyfish season in the Bay runs about June to September.'}</p>
       </section>
       <p class="wxd-src">Tides and water temperatures: NOAA Tides &amp; Currents · Waves: Open-Meteo Marine · Marine forecasts and advisories: National Weather Service · Wind: Open-Meteo.</p>`;

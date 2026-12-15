@@ -1,0 +1,49 @@
+name: Radar check
+
+# Temporary: opens the Weather tab's Radar page in a real browser against the real map, radar and alert
+# services (the app's own /api is stubbed) and prints a screenshot into the log.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["public/wxmap.js", ".github/workflows/radar-check.yml"]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
+      - name: Shoot
+        run: |
+          (cd public && python3 -m http.server 8799 >/dev/null 2>&1 &)
+          sleep 1
+          cat > shot.js <<'JS'
+          const { chromium } = require('playwright');
+          (async () => {
+            const b = await chromium.launch();
+            const page = await b.newPage({ viewport: { width: 390, height: 844 } });
+            const bad = [];
+            page.on('response', (r) => { if (r.status() >= 400) bad.push(`${r.status()} ${r.url().slice(0, 140)}`); });
+            page.on('pageerror', (e) => bad.push('ERR ' + e.message));
+            await page.route('**/api/**', (r) => r.request().url().includes('/api/weather/place')
+              ? r.fulfill({ json: { place: { name: 'Severna Park, MD', lat: 39.0704, lon: -76.5452 } } }) : r.fulfill({ json: {} }));
+            await page.addInitScript(() => localStorage.setItem('bd-wxm', JSON.stringify({ preset: 'midatl', on: ['radar', 'warn', 'lightning'], label: 'temp' })));
+            await page.goto('http://localhost:8799/#weather/radar');
+            await page.waitForSelector('#wxm .leaflet-tile-loaded', { timeout: 30000 });
+            await page.waitForTimeout(6000);
+            console.log('WHEN', await page.locator('#wxm-when').innerText(), 'labels', await page.locator('.wxm-lab').count());
+            await page.locator('.wxm-wrap').screenshot({ path: 'a.png' });
+            await page.click('[data-wxm-layer="future"]'); await page.waitForTimeout(1500);
+            await page.locator('#wxm-slider').fill(String(Number(await page.locator('#wxm-slider').getAttribute('max')) - 4));
+            await page.click('[data-wxm-layer="sat"]'); await page.click('[data-wxm-label="bay"]'); await page.click('[data-wxm-go="mdde"]');
+            await page.waitForTimeout(6000);
+            console.log('WHEN2', await page.locator('#wxm-when').innerText(), 'labels', await page.locator('.wxm-lab').count());
+            await page.locator('.wxm-wrap').screenshot({ path: 'b.png' });
+            console.log('BAD', JSON.stringify(bad.slice(0, 20)));
+            await b.close();
+          })();
+          JS
+          node shot.js
+          for f in a b; do echo "SAMPLE-BEGIN $f"; base64 -w 200 $f.png | sed 's/^/S| /'; echo "SAMPLE-END $f"; done

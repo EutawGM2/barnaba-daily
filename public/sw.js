@@ -1,5 +1,5 @@
 // Barnaba Daily service worker: keeps the app shell and the latest headlines for offline use.
-const SHELL = 'bd-shell-v20';
+const SHELL = 'bd-shell-v21';
 const API = 'bd-api';
 const FONTS = 'bd-fonts';
 const READER = 'bd-reader';

@@ -499,6 +499,8 @@
         extra: '<a class="more" href="#trade/opps">All opportunities and scores →</a>' })}
       ${deskBox('Risk Monitor', 'Closures, financial distress, recalls and regulatory changes.', desk.risk)}
       ${deskBox('Sales Meeting Material', 'Worth sharing with your sales team, with a talking point for each.', desk.sales, { show: 4, extra: salesBtn })}
+      <details class="tdash-box opp-weights" data-news-box><summary class="sc label">How your news is weighted</summary>
+        <div data-news-form><p class="muted">Loading…</p></div></details>
     </div>`;
   }
 
@@ -1600,7 +1602,7 @@
 
   if (store.get('bd-theme-v', 'system') !== 'system') applyTheme(store.get('bd-theme-v'));
   // Helpers shared with trade.js.
-  window.BDApp = { esc, link, remember, actions, ago, post, toast, safeUrl };
+  window.BDApp = { esc, link, remember, actions, ago, post, toast, safeUrl, refreshTab: () => TABS.includes(current) && showFeed(current, { refresh: true }) };
 
   route();
   loadLive(); // for the severe weather banner on every tab

@@ -3,7 +3,7 @@
 
 const DAY = 86400;
 const now = () => Math.floor(Date.now() / 1000);
-const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, watch, tags, published_at, fetched_at, desk, impact, point, opp';
+const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, watch, tags, published_at, fetched_at, desk, impact, point, opp, cov';
 
 // Supplier opportunity score: the default weights (percent). Changed in Settings, stored in D1 as "opp_weights".
 export const FACTORS = [
@@ -29,6 +29,72 @@ export const OPP_TYPES = {
   'new category': 'New category',
   other: 'Other',
 };
+
+// Chris's news weights: how much of the Trade tab each part of the business should get (percent).
+// Changed on the Trade dashboard, stored in D1 as "news_weights".
+export const COVERAGE = [
+  ['beer', 'Beer and craft beer', 20],
+  ['rtd', 'RTDs and canned cocktails', 18],
+  ['consumer', 'Consumer trends and sales data', 15],
+  ['local', 'Local and regional market intelligence', 12],
+  ['distribution', 'Distribution and competitive intelligence', 10],
+  ['na', 'Non-alcoholic and functional beverages', 10],
+  ['retail', 'Retail and on-premise developments', 5],
+  ['legal', 'Legislation and regulation', 5],
+  ['innovation', 'Innovation and emerging categories', 3],
+  ['wine', 'Wine and traditional spirits', 2],
+];
+const COV_LABEL = Object.fromEntries(COVERAGE.map(([k, l]) => [k, l]));
+
+// For stories the AI hasn't labeled yet: a best guess from the headline. Most specific first.
+const COV_WORDS = [
+  ['na', /non-?alc|alcohol-free|\bN\/A\b|zero-proof|\b0\.0|functional|THC|hemp|mocktail|sober/i],
+  ['rtd', /\bRTDs?\b|ready-to-drink|canned cocktail|cocktails? in a can|seltzer|hard tea|spirit-based|highball/i],
+  ['legal', /\bTTB\b|legislat|\blaw\b|\bbill\b|regulat|tariff|excise|\btax|liquor board|ABC[A]? |compliance|lawsuit|court/i],
+  ['distribution', /distribut|wholesal|Reyes|Breakthru|Southern Glazer|Republic National|three-tier|portfolio/i],
+  ['consumer', /consumer|survey|shoppers|Gen Z|millennial|scan data|NIQ|Nielsen|Circana|IRI|sales (rose|fell|data|trends?)|dollar sales|volume/i],
+  ['local', /Maryland|Baltimore|Annapolis|\bDC\b|Washington|Delaware|Wilmington|Virginia|Severna|Anne Arundel|Montgomery County|Howard County/],
+  ['retail', /grocery|retailer|Walmart|Costco|Kroger|Total Wine|convenience|c-store|restaurant|\bbars?\b|on-premise|chain/i],
+  ['wine', /\bwine|winery|vineyard|spirits|whiskey|whisky|bourbon|tequila|vodka|\bgin\b|\brum\b|distill/i],
+  ['innovation', /launch|innovation|new product|debut|unveil|introduc|packag|limited release/i],
+  ['beer', /beer|brew|\bale\b|lager|\bIPA\b|stout|pilsner|taproom|hops|cider/i],
+];
+export function coverageOf(s) {
+  if (s.cov) return s.cov;
+  const text = `${s.title} ${s.summary || ''}`;
+  const hit = COV_WORDS.find(([, re]) => re.test(text));
+  return hit ? hit[0] : null;
+}
+
+export async function getNewsWeights(env) {
+  const def = Object.fromEntries(COVERAGE.map(([k, , w]) => [k, w]));
+  try {
+    const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'news_weights'").first();
+    const saved = r ? JSON.parse(r.value) : {};
+    for (const k of Object.keys(def)) if (Number.isFinite(saved[k]) && saved[k] >= 0 && saved[k] <= 100) def[k] = saved[k];
+  } catch { /* defaults */ }
+  return def;
+}
+
+export async function setNewsWeights(env, w) {
+  const out = {};
+  for (const [k] of COVERAGE) {
+    const v = Math.round(Number(w && w[k]));
+    if (!Number.isFinite(v) || v < 0 || v > 100) return null;
+    out[k] = v;
+  }
+  await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('news_weights', ?)").bind(JSON.stringify(out)).run();
+  return out;
+}
+
+// A weight as a multiplier around 1: an average area (an even share) is 1, twice an even share 1.4, nothing 0.6.
+// Weights are read as shares of their total, so they work even if they don't add up to 100.
+export function coverageBoost(newsWeights) {
+  const total = Object.values(newsWeights).reduce((a, b) => a + b, 0) || 1;
+  const even = total / COVERAGE.length;
+  return (cov) => (cov && cov in newsWeights ? 0.6 + 0.4 * Math.min(3, newsWeights[cov] / even) : 1);
+}
+export const coverageLabel = (cov) => COV_LABEL[cov] || null;
 
 export async function getWeights(env) {
   const def = Object.fromEntries(FACTORS.map(([k, , w]) => [k, w]));
@@ -94,20 +160,22 @@ async function tradeRows(env, days, limit) {
   }
 }
 
-// How much a story matters on the dashboard: the AI's impact, your watchlists, the region, and freshness.
-// (Placeholder weights until Chris sends his own table.)
+// How much a story matters on the dashboard: the AI's impact, scaled by your news weight for its coverage area,
+// plus your watchlists and the region, less its age.
 function value(s, t, flags) {
   const age = (t - s.published_at) / 3600;
-  return (s.impact || 2) * 1.0 + (flags.supplier ? 2 : 0) + (flags.competitor ? 1.5 : 0) + (flags.market ? 1 : 0) - age / 12;
+  return (s.impact || 2) * flags.boost + (flags.supplier ? 2 : 0) + (flags.competitor ? 1.5 : 0) + (flags.market ? 1 : 0) - age / 12;
 }
 
 export async function tradeDesk(env, mutes) {
   const t = now();
-  const [rows, wl, weights] = await Promise.all([
+  const [rows, wl, weights, news] = await Promise.all([
     tradeRows(env, 7, 600),
     env.DB.prepare("SELECT kind, value FROM watchlists WHERE kind IN ('supplier', 'distributor', 'competitor')").all(),
     getWeights(env),
+    getNewsWeights(env),
   ]);
+  const boostOf = coverageBoost(news);
   const names = (k) => wl.results.filter((r) => r.kind === k).map((r) => r.value);
   const isSupplier = matcher(names('supplier'));
   const isCompetitor = matcher([...names('distributor'), ...names('competitor')]);
@@ -117,7 +185,8 @@ export async function tradeDesk(env, mutes) {
     const d = desks(s);
     const supplier = isSupplier(s), competitor = isCompetitor(s);
     const market = d.includes('market') || s.section === 'market' || s.section === 'openings';
-    list.push({ s, d, supplier, competitor, market, v: value(s, t, { supplier, competitor, market }) });
+    const cov = coverageOf(s);
+    list.push({ s, d, supplier, competitor, market, cov, v: value(s, t, { supplier, competitor, market, boost: boostOf(cov) }) });
   }
   const byValue = [...list].sort((a, b) => b.v - a.v);
   const used = new Set();
@@ -133,7 +202,7 @@ export async function tradeDesk(env, mutes) {
     return out;
   };
   const card = (x, extra = {}) => slim(x.s, {
-    match: x.supplier || x.competitor || null, ...extra,
+    match: x.supplier || x.competitor || null, cov: x.cov, ...extra,
   });
 
   // 1. Today's briefing: the 5-10 most consequential stories of the last day and a half.

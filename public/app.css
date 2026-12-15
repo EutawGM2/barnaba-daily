@@ -641,3 +641,25 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .cal-edit label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
 .cal-edit input, .cal-edit textarea { font: 15px var(--body); padding: 5px 6px; border: 1px solid var(--hair); background: var(--paper); color: var(--ink); width: 100%; }
 .cal-notes { margin-top: 8px; }
+
+/* ---------------------------------------------------------------- Weather: Activities and Marine */
+.subtabs.scroll { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.subtabs.scroll::-webkit-scrollbar { display: none; }
+.subtabs.scroll a { flex: none; }
+.wxd-table.wxa td, .wxd-table.wxa th { vertical-align: top; }
+.wxa-why { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.wxa-notes { margin: 10px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.45; }
+.wxa-notes li { margin: 3px 0; }
+.wxa-calls { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+.wxa-calls span { font-size: 13px; font-weight: 600; padding: 4px 9px; border-radius: 999px; background: var(--slot); }
+.wxd-table.yard th { width: 34%; }
+.wxa-set summary { cursor: pointer; }
+.wxa-set fieldset { border: 0; border-top: 1px solid var(--hair); margin: 10px 0 0; padding: 8px 0 0; display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.wxa-set legend { font-weight: 700; font-size: 14px; padding: 0; }
+.wxa-set label { font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
+.wxa-set label.chk { width: 100%; }
+.wxa-set input:not([type=checkbox]), .wxa-set select { font: inherit; font-size: 16px; padding: 4px 6px; border: 1px solid var(--hair); border-radius: 4px; background: var(--paper); color: var(--ink); }
+.wxa-set input[name=minutes] { width: 4.5em; }
+.wxa-zone { margin: 8px 0; font-size: 14px; line-height: 1.45; }
+.wxa-zone summary { cursor: pointer; padding: 4px 0; }
+.wxa-zone p { margin: 6px 0; }

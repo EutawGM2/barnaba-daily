@@ -1,0 +1,63 @@
+name: Check scores
+
+# On a work branch: uploads a test copy of the Worker (the live app is not changed) and asks it for
+# each league's scoreboard and a box score, through the Scores tab's pass-through. Reports what came back.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ["src/sports.js", ".github/workflows/scores-check.yml"]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Fill in the database and cache ids
+        run: |
+          set -euo pipefail
+          AUTH="Authorization: Bearer ${CLOUDFLARE_API_TOKEN}"
+          A="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}"
+          D1=$(curl -fsS -H "$AUTH" "$A/d1/database?name=barnaba-daily" | jq -r '.result[] | select(.name=="barnaba-daily") | .uuid' | head -1)
+          KV=$(curl -fsS -H "$AUTH" "$A/storage/kv/namespaces?per_page=100" | jq -r '.result[] | select(.title=="barnaba-daily-cache") | .id' | head -1)
+          sed -i "s/__D1_DATABASE_ID__/${D1}/; s/__KV_NAMESPACE_ID__/${KV}/" wrangler.toml
+      - name: Upload a test copy
+        id: up
+        run: |
+          set -o pipefail
+          npx wrangler versions upload --message "scores check" 2>&1 | tee up.log
+          URL=$(grep -oE 'https://[a-z0-9-]+-barnaba-daily\.[a-z0-9.-]+\.workers\.dev' up.log | head -1 || true)
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          [ -n "$URL" ] || { echo "::warning::No preview address in the upload output"; exit 1; }
+      - name: Ask it for scores and box scores
+        env:
+          URL: ${{ steps.up.outputs.url }}
+        run: |
+          sleep 10
+          # Each answer is checked: status, size, and how many games or whether a box score came back.
+          keep() { # name, path
+            code=$(curl -sS --max-time 60 "$URL/api/sports/$2" -o out.json -w "%{http_code} %{size_download}")
+            echo "$1: $code $(jq -c '{events: (.events // [] | length), box: (.boxscore != null), state: (.header.competitions[0].status.type.state // null)}' out.json 2>/dev/null)"
+          }
+          pick() { jq -r --arg s "$1" '[.events[]? | select(.status.type.state==$s)][0].id // empty' "$2"; }
+          for l in nfl nba ncaab; do keep "b-$l" "scoreboard?league=$l"; cp out.json "b-$l.json"; done
+          keep b-ncaaf "scoreboard?league=ncaaf&groups=80&limit=300"; cp out.json b-ncaaf.json
+          keep b-mlb "scoreboard?league=mlb&dates=20260915"; cp out.json b-mlb.json
+          for l in nfl nba ncaab; do
+            for st in in post pre; do ev=$(pick $st "b-$l.json"); [ -n "$ev" ] && keep "s-$l-$st" "summary?league=$l&event=$ev"; done
+          done
+          ev=$(pick post b-mlb.json); [ -n "$ev" ] && keep s-mlb-post "summary?league=mlb&event=$ev"
+          ev=$(pick pre b-ncaaf.json); [ -n "$ev" ] && keep s-ncaaf-pre "summary?league=ncaaf&event=$ev"
+          for c in fifa.world fifa.worldq.concacaf concacaf.nations.league concacaf.gold fifa.friendly; do keep "u-$c" "schedule?league=soccer:$c&team=660"; done
+          keep s-usa-post "summary?league=soccer:fifa.friendly&event=401930977"
+          echo "bad league: $(curl -sS "$URL/api/sports/scoreboard?league=nhl" -w ' %{http_code}')"
+          echo "bad event: $(curl -sS "$URL/api/sports/summary?league=nfl&event=abc" -w ' %{http_code}')"
+          echo "bad team: $(curl -sS "$URL/api/sports/schedule?league=soccer:all&team=x" -w ' %{http_code}')"

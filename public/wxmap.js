@@ -289,10 +289,12 @@
     });
   }
   async function towns(tall) {
-    let list = glPlaces && placeSource ? await glTowns() : [];
-    if (list.length < 4) list = TOWNS.map(([name, lat, lon, r]) => ({ name, lat, lon, pr: r * 100 }));
+    // The map's towns plus the built-in list, which fills in when zoomed out (the map shows few towns then).
+    const list = glPlaces && placeSource ? await glTowns() : [];
+    const have = new Set(list.map((t) => t.name));
+    for (const [name, lat, lon, r] of TOWNS) if (!have.has(name)) list.push({ name, lat, lon, pr: r * 100 + 60 });
     const size = map.getSize();
-    const taken = [[0, 0, 52, 96], [size.x - 190, 0, size.x, 46]]; // zoom buttons, time stamp
+    const taken = [[0, 0, 52, 96], [size.x - 190, 0, size.x, 46], [size.x - 250, size.y - 42, size.x, size.y]]; // zoom buttons, time stamp, credits
     const out = [];
     for (const t of list.sort((a, b) => a.pr - b.pr)) {
       if (out.length >= MAX_LABELS) break;

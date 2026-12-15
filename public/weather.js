@@ -647,10 +647,15 @@
   }
   function needMap() {
     if (!mapReady) {
-      const css = document.createElement('link');
-      css.rel = 'stylesheet'; css.href = '/vendor/leaflet/leaflet.css';
-      document.head.appendChild(css);
-      mapReady = loadScript('/vendor/leaflet/leaflet.js').then(() => loadScript('/wxmap.js')).catch((e) => { mapReady = null; throw e; });
+      ['/vendor/leaflet/leaflet.css', '/vendor/maplibre/maplibre-gl.css'].forEach((href) => {
+        const css = document.createElement('link');
+        css.rel = 'stylesheet'; css.href = href;
+        document.head.appendChild(css);
+      });
+      // MapLibre draws the base map and place names sharply on the iPhone's screen. If it can't load,
+      // the map falls back to plain OpenStreetMap pictures (see wxmap.js).
+      const sharp = () => loadScript('/vendor/maplibre/maplibre-gl.js').then(() => loadScript('/vendor/maplibre/leaflet-maplibre-gl.js')).catch(() => {});
+      mapReady = loadScript('/vendor/leaflet/leaflet.js').then(sharp).then(() => loadScript('/wxmap.js')).catch((e) => { mapReady = null; throw e; });
     }
     return mapReady;
   }

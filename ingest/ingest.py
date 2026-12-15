@@ -474,9 +474,15 @@ def desk_new(db: D1, watchlists: dict) -> None:
     except Exception as ex:  # the columns arrive with migration 0009 on the next deploy
         print(f"Trade desk skipped: {ex}")
         return
-    rows = db.query("SELECT id, title, summary, source FROM stories WHERE tab = 'trade' AND desk IS NULL "
-                    "AND published_at > ? ORDER BY published_at DESC LIMIT ?",
-                    [NOW - 3 * 86400, trade_desk.BATCH * trade_desk.MAX_CALLS])
+    args = [NOW - 3 * 86400, trade_desk.BATCH * trade_desk.MAX_CALLS]
+    try:  # also stories read before the coverage areas were added (migration 0010)
+        rows = db.query("SELECT id, title, summary, source FROM stories WHERE tab = 'trade' AND published_at > ? "
+                        "AND (desk IS NULL OR (cov IS NULL AND desk != '')) ORDER BY published_at DESC LIMIT ?", args)
+        has_cov = True
+    except Exception:
+        rows = db.query("SELECT id, title, summary, source FROM stories WHERE tab = 'trade' AND desk IS NULL "
+                        "AND published_at > ? ORDER BY published_at DESC LIMIT ?", args)
+        has_cov = False
     if not rows:
         return
     found, status = trade_desk.read_stories(rows, watchlists.get("supplier", []),
@@ -484,6 +490,8 @@ def desk_new(db: D1, watchlists: dict) -> None:
     for sid, r in found.items():
         db.query("UPDATE stories SET desk = ?, impact = ?, point = ?, opp = ? WHERE id = ?",
                  [r["desk"], r["impact"], r["point"], r["opp"], sid])
+        if has_cov:
+            db.query("UPDATE stories SET cov = ? WHERE id = ?", [r["cov"] or "", sid])
     opps = sum(1 for r in found.values() if r["opp"])
     print(f"Trade desk: {status}; {opps} opportunities")
     print(f"::notice title=Trade desk::{status}; {opps} opportunities")
@@ -562,7 +570,7 @@ def main():
             for s in sample:
                 r = got.get(s["id"]) or {}
                 o = json.loads(r["opp"]) if r.get("opp") else None
-                lines.append(f"[{s['section'] or '-'}] {r.get('desk')} i{r.get('impact')} {s['title'][:60]} :: {r.get('point')}"
+                lines.append(f"[{s['section'] or '-'}] {r.get('desk')} <{r.get('cov')}> i{r.get('impact')} {s['title'][:60]} :: {r.get('point')}"
                              + (f" :: OPP {o['type']} / {o['brand']} / {o['scores']}" if o else ""))
             print(f"::notice title=Trade desk test ({status})::" + "%0A".join(l.replace("%", "%25") for l in lines))
         sample = [s for s in stories if not s["image"] and "news.google.com" not in s["url"]][:30]

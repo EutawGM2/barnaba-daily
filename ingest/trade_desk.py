@@ -2,6 +2,7 @@
 distributor would, and records:
 
   desk    which dashboard sections it belongs in (see DESKS)
+  cov     which coverage area it falls in (see COVERAGE), for Chris's news weights
   impact  1 to 5: how much it matters to the business
   point   one sentence on why it matters (also the sales-meeting talking point)
   opp     for a possible new supplier: the kind of opportunity, the brand, and a 1-5 rating on each factor of the
@@ -53,6 +54,19 @@ FACTORS = [
     ("ops", "Operational feasibility", 10),
     ("shelf", "Shelf life and inventory risk (5 = long shelf life, low risk)", 5),
 ]
+# Chris's coverage areas. The app weights the Trade tab by these (weights are in src/trade.js and Settings).
+COVERAGE = {
+    "beer": "beer and craft beer",
+    "rtd": "RTDs, canned cocktails, hard seltzer",
+    "consumer": "consumer trends and sales data",
+    "local": "local and regional market news (Maryland, DC, Delaware and neighbors)",
+    "distribution": "distribution and competitive intelligence",
+    "na": "non-alcoholic and functional beverages",
+    "retail": "retail and on-premise developments (chains, bars, restaurants)",
+    "legal": "legislation and regulation",
+    "innovation": "innovation and emerging categories",
+    "wine": "wine and traditional spirits",
+}
 BATCH = 20
 MAX_CALLS = int(os.environ.get("TRADE_MAX_CALLS", "4"))
 
@@ -67,13 +81,15 @@ def system(portfolio: list[str], competitors: list[str]) -> str:
         "Leave desk empty for stories that are neither about the drinks business nor about Maryland, DC or Delaware. "
         "Use market only for places in Maryland, DC or Delaware, and only when it touches bars, restaurants, stores, "
         "venues, events, visitors or alcohol rules.\n"
+        f"- cov: the ONE coverage area that fits best, one of {json.dumps(list(COVERAGE))}: "
+        + "; ".join(f"{k} = {v}" for k, v in COVERAGE.items()) + ".\n"
         "- impact: 1 (trivia) to 5 (changes how the distributor does business this year).\n"
         "- point: one plain sentence, at most 25 words, on why it matters to this distributor. No hype.\n"
         "- opp: only if desk includes opportunity, else null. An object with type (one of "
         f"{json.dumps(list(OPP_TYPES))}), brand (the brand or company, or null), note (one sentence on what to check next), "
         "and scores: an object rating each factor 1 (weak) to 5 (strong), or null when the story gives no basis: "
         + "; ".join(f"{k} = {label}" for k, label, _ in FACTORS) + ". Never guess a number the story doesn't support.\n"
-        'Reply with JSON: {"stories": {"<n>": {"desk": [...], "impact": 3, "point": "...", "opp": null}, ...}} covering every n.'
+        'Reply with JSON: {"stories": {"<n>": {"desk": [...], "cov": "beer", "impact": 3, "point": "...", "opp": null}, ...}} covering every n.'
     )
 
 
@@ -87,9 +103,11 @@ def prompt(batch: list[dict]) -> str:
 
 def clean(raw) -> dict:
     if not isinstance(raw, dict):
-        return {"desk": "", "impact": None, "point": None, "opp": None}
+        return {"desk": "", "cov": None, "impact": None, "point": None, "opp": None}
     desk = [d for d in (raw.get("desk") or []) if isinstance(d, str) and d.strip().lower() in DESKS]
     desk = list(dict.fromkeys(d.strip().lower() for d in desk))
+    cov = str(raw.get("cov") or "").strip().lower()
+    cov = cov if cov in COVERAGE else None
     try:
         impact = max(1, min(5, int(raw.get("impact"))))
     except (TypeError, ValueError):
@@ -110,11 +128,11 @@ def clean(raw) -> dict:
         out_opp = {"type": t if t in OPP_TYPES else "other",
                    "brand": (str(opp["brand"]).strip()[:80] if opp.get("brand") else None),
                    "note": (str(opp.get("note")).strip()[:240] if opp.get("note") else None), "scores": scores}
-    return {"desk": ",".join(desk), "impact": impact, "point": point, "opp": json.dumps(out_opp) if out_opp else None}
+    return {"desk": ",".join(desk), "cov": cov, "impact": impact, "point": point, "opp": json.dumps(out_opp) if out_opp else None}
 
 
 def read_stories(stories: list[dict], portfolio: list[str], competitors: list[str]) -> tuple[dict[str, dict], str]:
-    """Returns ({story id: {desk, impact, point, opp}}, status line)."""
+    """Returns ({story id: {desk, cov, impact, point, opp}}, status line)."""
     results, calls, used, errors = {}, 0, "", []
     sysmsg = system(portfolio, competitors)
     for i in range(0, len(stories), BATCH):

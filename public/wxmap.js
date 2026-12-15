@@ -354,6 +354,39 @@
     map.setView(center, p[3]);
   }
 
+  // The base map. OpenFreeMap's gray map (free, no key), drawn by MapLibre so roads and place names stay sharp on
+  // the iPhone's screen, in two layers: the land and roads under the weather, the place names over it.
+  // Without WebGL, or if OpenFreeMap doesn't answer, OpenStreetMap's own map pictures, toned down to gray.
+  const OSM = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  function canGL() {
+    try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
+  }
+  function rasterBase(m) {
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 18, className: `wxm-base${dark() ? ' night' : ''}`, attribution: OSM }).addTo(m);
+  }
+  function baseMap(m) {
+    if (!L.maplibreGL || !window.maplibregl || !canGL()) { rasterBase(m); return; }
+    const night = dark();
+    fetch(`https://tiles.openfreemap.org/styles/${night ? 'dark' : 'positron'}`).then((r) => {
+      if (!r.ok) throw new Error(`style ${r.status}`);
+      return r.json();
+    }).then((st) => {
+      if (map !== m) return; // the page moved on
+      const labels = st.layers.filter((l) => l.type === 'symbol').map((l) => ({
+        ...l,
+        // Darker (night: lighter) writing with a halo, so names read clearly over the radar colors.
+        paint: { ...l.paint, 'text-color': night ? '#e6e6e6' : '#1a1a1a', 'text-halo-color': night ? 'rgba(0,0,0,.85)' : 'rgba(255,255,255,.9)', 'text-halo-width': 1.4 },
+      }));
+      // (The map credits come from the style itself.)
+      L.maplibreGL({ interactive: false, style: { ...st, layers: st.layers.filter((l) => l.type !== 'symbol') } }).addTo(m);
+      L.maplibreGL({ interactive: false, pane: 'labels', style: { ...st, layers: labels } }).addTo(m);
+    }).catch((e) => {
+      console.warn('sharp map unavailable', e);
+      if (map === m) rasterBase(m);
+    });
+  }
+
   function mount(container, place) {
     unmount();
     L = window.L;
@@ -364,9 +397,7 @@
     map.attributionControl.setPrefix('');
     ['sat', 'radar', 'pics', 'labels'].forEach((n, i) => { map.createPane(n).style.zIndex = String(250 + i * 50); });
     map.getPane('labels').style.pointerEvents = 'none';
-    // OpenStreetMap's own map, toned down to gray (dark mode turns it to night colors) so the weather stands out.
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-      { maxZoom: 18, className: `wxm-base${dark() ? ' night' : ''}`, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+    baseMap(map);
     L.circleMarker(home, { radius: 6, weight: 2, color: '#fff', fillColor: '#C0392B', fillOpacity: 1, pane: 'labels', interactive: false }).addTo(map);
     go(s.preset);
     map.on('click', tapped);

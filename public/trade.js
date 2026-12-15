@@ -79,6 +79,39 @@
       </form></details>`;
   }
 
+  // ======================================================================== News weights (on the dashboard)
+  function newsForm() {
+    const w = settings.news || {};
+    const list = settings.coverage || [];
+    const total = list.reduce((t, c) => t + (w[c.key] ?? c.default), 0);
+    return `<p class="tdash-sub">How much each part of the business counts when the Trade tab and this dashboard put stories in order.
+      A heavily weighted area moves its stories up; a light one moves them down, though a big story still shows.</p>
+      <form data-news-weights>
+        ${list.map((c) => `<label class="wrow"><span>${esc(c.label)}</span>
+          <input type="number" inputmode="numeric" min="0" max="100" step="1" name="${esc(c.key)}" value="${esc(w[c.key] ?? c.default)}"> %</label>`).join('')}
+        <p class="muted">Total: <b data-opp-total>${total}</b>% (read as shares, so the total needn't be exactly 100).</p>
+        <div class="btn-row"><button class="btn" type="submit">Save weights</button><button class="btn" type="button" data-news-reset>Back to the defaults</button></div>
+      </form>`;
+  }
+  async function openNews(box) {
+    const el = box.querySelector('[data-news-form]');
+    await loadSettings(true);
+    if (!settings || !settings.coverage) { el.innerHTML = '<p class="muted">Couldn’t load the weights. Try again when online.</p>'; return; }
+    el.innerHTML = newsForm();
+  }
+  function saveNews(news, msg) {
+    saveSettings({ news }).then(() => {
+      A().toast(msg);
+      const box = document.querySelector('[data-news-box] [data-news-form]');
+      if (box) box.innerHTML = newsForm();
+      if (A().refreshTab) A().refreshTab();
+    }).catch(() => A().toast('Couldn’t save. Try again when online.'));
+  }
+  document.addEventListener('toggle', (e) => {
+    const box = e.target;
+    if (box.matches && box.matches('[data-news-box]') && box.open) openNews(box);
+  }, true);
+
   function drawOpps(view) {
     const list = (oppData.opportunities || []).map((o) => ({ ...o, ...score(o, settings.weights || {}) }))
       .sort((a, b) => ((b.score ?? 30) * (0.6 + 0.4 * b.coverage)) - ((a.score ?? 30) * (0.6 + 0.4 * a.coverage)));
@@ -297,6 +330,10 @@
         .catch(() => A().toast('Couldn’t save. Try again when online.'));
       return;
     }
+    if (e.target.closest('[data-news-reset]')) {
+      saveNews(Object.fromEntries((settings.coverage || []).map((c) => [c.key, c.default])), 'News weights back to the defaults');
+      return;
+    }
     if (e.target.closest('[data-opp-reset]')) {
       const w = Object.fromEntries(settings.factors.map((f) => [f.key, f.default]));
       saveSettings({ weights: w }).then(() => { A().toast('Weights back to the defaults'); drawOpps(viewEl); })
@@ -304,13 +341,19 @@
     }
   });
   document.addEventListener('input', (e) => {
-    const f = e.target.closest('[data-opp-weights]');
+    const f = e.target.closest('[data-opp-weights], [data-news-weights]');
     if (!f) return;
     const total = [...f.querySelectorAll('input')].reduce((t, i) => t + (Number(i.value) || 0), 0);
     const el = f.querySelector('[data-opp-total]');
     if (el) el.textContent = String(total);
   });
   document.addEventListener('submit', (e) => {
+    const nw = e.target.closest('[data-news-weights]');
+    if (nw) {
+      e.preventDefault();
+      saveNews(Object.fromEntries([...nw.querySelectorAll('input')].map((i) => [i.name, Math.max(0, Math.min(100, Math.round(Number(i.value) || 0)))])), 'News weights saved');
+      return;
+    }
     const w = e.target.closest('[data-opp-weights]');
     if (w) {
       e.preventDefault();

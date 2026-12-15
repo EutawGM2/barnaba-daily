@@ -6,7 +6,10 @@ import { makeReader } from './reader.js';
 import { handleEmail } from './newsletters.js';
 import { getPlace, nameForPoint, searchPlaces, setPlace } from './weather.js';
 import { sportsProxy } from './sports.js';
-import { FACTORS, getCalendar, getWeights, opportunities, setCalendar, setWeights, tradeDesk } from './trade.js';
+import {
+  COVERAGE, FACTORS, coverageBoost, coverageLabel, coverageOf, getCalendar, getNewsWeights, getWeights, opportunities, setCalendar,
+  setNewsWeights, setWeights, tradeDesk,
+} from './trade.js';
 
 const TABS = ['local', 'sports', 'film', 'tech', 'markets', 'trade', 'world'];
 // Boxes for special sections inside a tab. Research comes out less often, so it looks back a month.
@@ -89,13 +92,17 @@ async function route(request, env, url, ctx) {
     return json(await opportunities(env, new Set(results.map((r) => `${r.kind}:${r.key}`))), 200, 60);
   }
   if (path === '/api/trade/settings' && method === 'GET') {
-    const [weights, calendar] = await Promise.all([getWeights(env), getCalendar(env)]);
-    return json({ weights, factors: FACTORS.map(([key, label, w]) => ({ key, label, default: w })), calendar });
+    const [weights, calendar, news] = await Promise.all([getWeights(env), getCalendar(env), getNewsWeights(env)]);
+    return json({
+      weights, factors: FACTORS.map(([key, label, w]) => ({ key, label, default: w })), calendar,
+      news, coverage: COVERAGE.map(([key, label, w]) => ({ key, label, default: w })),
+    });
   }
   if (path === '/api/trade/settings' && method === 'POST') {
     const b = await body(request);
     const out = {};
     if (b.weights) { out.weights = await setWeights(env, b.weights); if (!out.weights) return json({ error: 'bad_weights' }, 400); }
+    if (b.news) { out.news = await setNewsWeights(env, b.news); if (!out.news) return json({ error: 'bad_weights' }, 400); }
     if (b.calendar) { out.calendar = await setCalendar(env, b.calendar); if (!out.calendar) return json({ error: 'too_big' }, 400); }
     return json(out);
   }
@@ -381,19 +388,21 @@ async function tabPage(env, tab) {
   const since = now() - 7 * DAY; // watchlist searches look back a week
   const eventsP = tab === 'local' ? upcomingEvents(env, 14, 24) : null;
   const defs = BOXES[tab] || [];
+  const cols = tab === 'trade' ? `${COLS}, cov` : COLS; // the Trade tab is weighted by coverage area too
   const queries = [
-    env.DB.prepare(`SELECT ${COLS} FROM stories WHERE tab = ? AND section IS NULL AND published_at > ? ORDER BY published_at DESC LIMIT 100`)
+    env.DB.prepare(`SELECT ${cols} FROM stories WHERE tab = ? AND section IS NULL AND published_at > ? ORDER BY published_at DESC LIMIT 100`)
       .bind(tab, since),
     ...defs.map((b) => env.DB.prepare(
-      `SELECT ${COLS} FROM stories WHERE tab = ? AND section = ? AND published_at > ? ORDER BY published_at DESC LIMIT 12`
+      `SELECT ${cols} FROM stories WHERE tab = ? AND section = ? AND published_at > ? ORDER BY published_at DESC LIMIT 12`
     ).bind(tab, b.section, now() - (b.days || 7) * DAY)),
   ];
   const [mainRes, ...rest] = await env.DB.batch([...queries, ...profileQueries(env)]);
   const boxRes = rest.slice(0, defs.length);
   const profile = makeProfile(rest.slice(defs.length));
   const results = mainRes.results;
-  const main = rank(results, profile);
-  const boxes = defs.map((b, i) => ({ title: b.title, links: b.links || null, stories: rank(boxRes[i].results, profile) }));
+  const adj = tab === 'trade' ? newsWeighting(await getNewsWeights(env)) : null;
+  const main = rank(results, profile, adj);
+  const boxes = defs.map((b, i) => ({ title: b.title, links: b.links || null, stories: rank(boxRes[i].results, profile, adj) }));
   const deskP = tab === 'trade' ? tradeDesk(env, profile.mutes).catch((err) => { console.error('desk', err); return null; }) : null;
   // Lead: a story about your teams (with a photo if there is one), else the first story with a photo.
   const day = now() - DAY;
@@ -458,7 +467,18 @@ const splitTags = (s) => (s.tags ? s.tags.split(',').filter(Boolean) : []);
 // Each story's place = how new it is + how much you read its topics and outlet + your teams and priority sources.
 // Six hours of age costs one point; your interests are worth up to 2.5 points; a fresh story about your teams, 3;
 // a fresh priority-source story, 1.5. Muted outlets and off-topic stories are left out; muted topics sink to the bottom.
-function rank(rows, profile) {
+// The Trade tab's news weights: a story in a heavily weighted area (beer, 20%) moves up as if about nine hours newer;
+// one in a light area (wine, 2%) moves down about seven hours.
+function newsWeighting(weights) {
+  const boost = coverageBoost(weights);
+  return (s) => {
+    const cov = coverageOf(s);
+    const v = (boost(cov) - 1) * 3.75;
+    return { v, why: v >= 0.7 ? `${coverageLabel(cov)} is near the top of your news weights.` : null };
+  };
+}
+
+function rank(rows, profile, adj = null) {
   const t = now();
   const out = [];
   for (const s of rows) {
@@ -476,7 +496,8 @@ function rank(rows, profile) {
     const interest = 2.5 * Math.tanh((outlet + tagSum) / 6);
     const team = s.watch && fresh ? 3 : 0;
     const pri = s.priority && fresh ? 1.5 : 0;
-    const value = -(t - s.published_at) / 3600 / 6 + interest + team + pri + (mutedTag ? -20 : 0);
+    const extra = adj ? adj(s) : null;
+    const value = -(t - s.published_at) / 3600 / 6 + interest + team + pri + (mutedTag ? -20 : 0) + (extra ? extra.v : 0);
 
     let why;
     if (mutedTag) why = `You asked for fewer stories about ${tagLabel(mutedTag)}.`;
@@ -484,6 +505,7 @@ function rank(rows, profile) {
     else if (interest >= 0.6 && outlet >= bestTagScore && s.source) why = `You often read ${s.source}.`;
     else if (interest >= 0.6 && bestTag) why = `You often read about ${tagLabel(bestTag)}.`;
     else if (s.reason) why = s.reason;
+    else if (extra && extra.why) why = extra.why;
     else if (s.is_top) why = 'A top story today.';
     else why = s.source ? `One of the newest stories, from ${s.source}.` : 'One of the newest stories.';
     out.push({ ...s, why, _v: value });

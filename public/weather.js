@@ -8,7 +8,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const UNITS = 'temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FNew_York';
   const FRESH = 10 * 60 * 1000; // ask again after 10 minutes
-  const SUBS = [['overview', 'Overview'], ['forecast', 'Forecast'], ['radar', 'Radar'], ['activities', 'Activities'], ['marine', 'Marine']];
+  const SUBS = [['overview', 'Overview'], ['forecast', 'Forecast'], ['radar', 'Radar'], ['activities', 'Activities'], ['marine', 'Marine'], ['sports', 'Sports']];
 
   // ---------- fetching ----------
   function urls(p) {
@@ -637,13 +637,14 @@
     let body;
     try {
       body = lastSub === 'forecast' ? forecast(d) : lastSub === 'activities' && more ? more.activities(d)
-        : lastSub === 'marine' && more ? more.marineShell() : overview(d);
+        : lastSub === 'marine' && more ? more.marineShell() : lastSub === 'sports' && window.BDWxSports ? window.BDWxSports.shell() : overview(d);
     } catch (e) { body = `<p class="muted">Couldn’t read the forecast (${esc(e.message)}).</p>`; }
     drawnW = W();
     viewEl.innerHTML = `${head}${alerts}${body}<p class="wxd-src">Forecast: Open-Meteo (NOAA GFS, HRRR and other models) · Alerts: National Weather Service ·
       ${d.stale ? 'Offline copy, ' : ''}updated ${age < 1 ? 'just now' : `${age} min ago`}.</p>`;
     if (lastSub === 'activities' && more) more.fillWeekend();
     if (lastSub === 'marine' && more) more.fillMarine(marineForce);
+    if (lastSub === 'sports' && window.BDWxSports) window.BDWxSports.fill(marineForce);
     marineForce = false;
     const on = viewEl.querySelector('.subtabs [aria-current]');
     if (on) on.scrollIntoView({ inline: 'nearest', block: 'nearest' });
@@ -691,7 +692,7 @@
 
   async function show(view, sub, force) {
     if (force) { mountedFor = null; marineForce = true; }
-    if (sub === 'activities' && window.BDWxMore) window.BDWxMore.loadPrefs().then(() => { if (lastSub === 'activities') draw(); });
+    if ((sub === 'activities' || sub === 'sports') && window.BDWxMore) window.BDWxMore.loadPrefs().then(() => { if (lastSub === 'activities') draw(); else if (lastSub === 'sports' && window.BDWxSports) window.BDWxSports.fill(); });
     viewEl = view;
     lastSub = SUBS.some(([k]) => k === sub) ? sub : 'overview';
     const want = lastSub;

@@ -1,4 +1,15 @@
-import json, math, time, urllib.parse, urllib.request
+import json, math, time, urllib.parse, urllib.request, socket
+_gai = socket.getaddrinfo
+socket.getaddrinfo = lambda h, *a, **k: [x for x in _gai(h, *a, **k) if x[0] == socket.AF_INET] or _gai(h, *a, **k)
+OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"]
+def overpass(q):
+    last = None
+    for u in OVERPASS:
+        try:
+            return get(u, data=urllib.parse.urlencode({"data": q}).encode())
+        except Exception as ex:
+            last = ex
+    raise last
 UA = {"User-Agent": "barnaba-daily-stadium-table/1.0 (personal app; one-time build)"}
 def get(url, data=None):
     req = urllib.request.Request(url, data=data, headers=UA)
@@ -43,7 +54,7 @@ for (path, name), v in venues.items():
         lat, lon = float(g[0]["lat"]), float(g[0]["lon"])
         sport = "american_football" if "football" in path else "baseball"
         ql = f'[out:json][timeout:60];way(around:450,{lat},{lon})["leisure"="pitch"]["sport"~"{sport}"];out geom;'
-        o = get("https://overpass-api.de/api/interpreter", data=urllib.parse.urlencode({"data": ql}).encode())
+        o = overpass(ql)
         time.sleep(2)
         ways = [[(n["lat"], n["lon"]) for n in w["geometry"]] for w in o.get("elements", []) if w.get("geometry")]
         ways = [w[:-1] if w[0] == w[-1] else w for w in ways if len(w) >= 4]

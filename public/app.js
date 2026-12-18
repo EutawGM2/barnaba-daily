@@ -771,6 +771,15 @@
     } catch { /* offline: local copy is fine */ }
   }
 
+  // Text size: every font size in app.css is multiplied by --fs. Kept on this phone; index.html applies it before the first paint.
+  const TEXT_SIZES = [['0.9', 'Smaller'], ['1', 'Standard'], ['1.15', 'Larger'], ['1.3', 'Largest']];
+  const textSize = () => { try { return localStorage.getItem('bd-text') || '1'; } catch { return '1'; } };
+  function setTextSize(v) {
+    if (!TEXT_SIZES.some(([x]) => x === v)) v = '1';
+    try { localStorage.setItem('bd-text', v); } catch { /* ignore */ }
+    document.documentElement.style.setProperty('--fs', v);
+  }
+
   function showSettings() {
     const theme = store.get('bd-theme-v', 'system');
     const standalone = window.navigator.standalone || matchMedia('(display-mode: standalone)').matches;
@@ -779,6 +788,10 @@
         <div class="seg" role="group" aria-label="Appearance">
           ${['system', 'light', 'dark'].map((t) => `<button data-theme-opt="${t}" aria-pressed="${t === theme}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}
         </div></div>
+      <div class="setting"><h3 class="sc">Text size</h3>
+        <div class="seg seg-text" role="group" aria-label="Text size">
+          ${TEXT_SIZES.map(([v, n]) => `<button data-text-size="${v}" aria-pressed="${v === textSize()}" style="font-size:${Math.round(16 * v)}px">${n}</button>`).join('')}
+        </div><p class="muted" style="margin-top:8px">Changes the size of the words throughout the app, on this phone.</p></div>
       <div id="wx-box" class="setting"><h3 class="sc">Weather location</h3><p class="muted">Loading…</p></div>
       <div id="alert-box" class="setting"><h3 class="sc">Line-move alerts</h3><p class="muted">Loading…</p></div>
       ${standalone ? '' : `<div class="setting"><h3 class="sc">Add to Home Screen</h3>
@@ -1527,6 +1540,8 @@
     if (op) track('open', op.dataset.open); // the link still opens as normal
     const th = e.target.closest('[data-theme-opt]');
     if (th) { applyTheme(th.dataset.themeOpt); showSettings(); return; }
+    const ts = e.target.closest('[data-text-size]');
+    if (ts) { setTextSize(ts.dataset.textSize); showSettings(); return; }
     if (e.target.closest('[data-update]')) { forceUpdate(); return; }
     if (e.target.closest('[data-clear]')) {
       TABS.forEach((t) => localStorage.removeItem(`bd-feed-${t}`));

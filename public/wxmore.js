@@ -20,13 +20,14 @@
   let prefs = null;
   function mergePrefs(p) {
     p = p || {};
-    return { walk: { ...DEFAULT_PREFS.walk, ...(p.walk || {}) }, school: { ...DEFAULT_PREFS.school, ...(p.school || {}) }, acts: Array.isArray(p.acts) ? p.acts : null, golf: cleanGolf(p.golf) };
+    return { walk: { ...DEFAULT_PREFS.walk, ...(p.walk || {}) }, school: { ...DEFAULT_PREFS.school, ...(p.school || {}) }, acts: Array.isArray(p.acts) ? p.acts : null, golf: cleanGolf(p.golf), trips: cleanGolf(p.trips, 12) };
   }
-  // Golf courses for the Sports page: [{ name, lat, lon }], picked in the app (never written into this file).
-  function cleanGolf(g) {
+  // Places picked in the app (never written into this file): golf courses for the Sports page and extra
+  // destinations for the Travel page, each [{ name, lat, lon }].
+  function cleanGolf(g, max = 6) {
     if (!Array.isArray(g)) return [];
     return g.filter((c) => c && Number.isFinite(+c.lat) && Number.isFinite(+c.lon))
-      .slice(0, 6).map((c) => ({ name: String(c.name || 'Course').slice(0, 60), lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 }));
+      .slice(0, max).map((c) => ({ name: String(c.name || 'Course').slice(0, 60), lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 }));
   }
   function cachedPrefs() {
     if (!prefs) { try { prefs = mergePrefs(JSON.parse(localStorage.getItem('bd-wx-prefs'))); } catch { prefs = mergePrefs(null); } }

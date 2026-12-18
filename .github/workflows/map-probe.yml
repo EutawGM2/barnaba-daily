@@ -1,0 +1,12 @@
+name: Map probe (temporary)
+on:
+  push:
+    branches-ignore: [main]
+    paths: [".github/probe/**", ".github/workflows/map-probe.yml"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 -u .github/probe/adv.py

@@ -74,7 +74,7 @@ main.swipe-anim { transition: transform .18s ease, opacity .18s ease; }
 .label { color: var(--accent); }
 .photo { display: block; margin-top: 8px; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; background: var(--slot); }
 .lead h2 { margin: 12px 0 0; font: 700 29px/1.12 var(--display); }
-.lead p { margin: 10px 0 0; }
+.lead p { margin: 10px 0 0; font-size: 18px; line-height: 1.5; }
 .meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 6px; }
 .byline { font-size: 13px; color: var(--muted); }
 .byline b { font-weight: 600; color: var(--ink); }
@@ -107,7 +107,7 @@ main.swipe-anim { transition: transform .18s ease, opacity .18s ease; }
 .item h3 { margin: 0; font: 700 17px/1.25 var(--display); }
 .item .meta { margin-top: 2px; }
 .item .byline { font-size: 12px; }
-.item p { margin: 4px 0 0; font-size: 14px; color: var(--muted); }
+.item p { margin: 4px 0 0; font-size: 16px; line-height: 1.45; color: var(--muted); }
 
 .openings { margin: 12px 0 10px; padding: 10px 12px 4px; background: var(--slot); }
 .openings .sc { font-size: 12px; }

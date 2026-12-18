@@ -7,7 +7,10 @@ def get(url, data=None):
 ESPN = "https://site.api.espn.com/apis/site/v2/sports"
 venues = {}
 def collect(path, params):
-    d = get(f"{ESPN}/{path}/scoreboard?{params}")
+    try:
+        d = get(f"{ESPN}/{path}/scoreboard?{params}")
+    except Exception as ex:
+        print("ESPNERR", path, params, ex); return
     for e in d.get("events", []):
         c = e["competitions"][0]; v = c.get("venue") or {}
         if not v.get("fullName"): continue
@@ -15,8 +18,8 @@ def collect(path, params):
         home = next((t["team"]["displayName"] for t in c["competitors"] if t.get("homeAway") == "home"), "")
         venues.setdefault((path, v["fullName"]), {"name": v["fullName"], "city": a.get("city"), "state": a.get("state"), "indoor": v.get("indoor"), "home": home, "id": v.get("id")})
 for wk in range(1, 19):
-    collect("football/nfl", f"week={wk}&seasontype=2&dates=2026")
-for start in ["20260601-20260614", "20260615-20260628"]:
+    collect("football/nfl", f"week={wk}&seasontype=2")
+for start in ["20260601", "20260605", "20260609", "20260613", "20260617", "20260621", "20260625", "20260701", "20260710"]:
     collect("baseball/mlb", f"dates={start}&limit=300")
 print("VENUES", len(venues), "ESPN venue keys sample:", json.dumps(next(iter(venues.values()))))
 def bearing(a, b):

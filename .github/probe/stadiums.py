@@ -45,6 +45,7 @@ def area(pts):
 out = {}
 geo = {}
 for (path, name), v in venues.items():
+    if "baseball" not in path: continue
     q = f"{name}, {v['city'] or ''} {v['state'] or ''}"
     try:
         g = get("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({"q": q, "format": "json", "limit": 1})); time.sleep(1.1)
@@ -56,7 +57,7 @@ for (path, name), v in venues.items():
         print("GEOERR", name, ex)
 print("GEOCODED", len(geo), flush=True)
 pitches = {}
-for sport, key in [("american_football", "football/nfl"), ("baseball", "baseball/mlb")]:
+for sport, key in [("baseball", "baseball/mlb")]:
     pts = [ll for (pa, _), ll in geo.items() if pa == key]
     union = "".join(f'way(around:450,{la},{lo})["leisure"="pitch"]["sport"~"{sport}"];' for la, lo in pts)
     try:

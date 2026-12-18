@@ -1437,7 +1437,7 @@
   }
 
   // The Weather tab lives in weather.js; #weather is the Overview, #weather/forecast the Forecast.
-  const isWeather = (r) => /^weather(\/(forecast|radar|activities|marine))?$/.test(r || '');
+  const isWeather = (r) => /^weather(\/(forecast|radar|activities|marine|sports))?$/.test(r || '');
   const isTradePage = (r) => /^trade\/(opps|calendar)$/.test(r || '');
   function showWeather(force) {
     if (!window.BDWeather) { view.innerHTML = '<p class="muted">Loading…</p>'; return Promise.resolve(); }

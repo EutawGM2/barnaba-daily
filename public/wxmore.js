@@ -20,7 +20,13 @@
   let prefs = null;
   function mergePrefs(p) {
     p = p || {};
-    return { walk: { ...DEFAULT_PREFS.walk, ...(p.walk || {}) }, school: { ...DEFAULT_PREFS.school, ...(p.school || {}) }, acts: Array.isArray(p.acts) ? p.acts : null };
+    return { walk: { ...DEFAULT_PREFS.walk, ...(p.walk || {}) }, school: { ...DEFAULT_PREFS.school, ...(p.school || {}) }, acts: Array.isArray(p.acts) ? p.acts : null, golf: cleanGolf(p.golf) };
+  }
+  // Golf courses for the Sports page: [{ name, lat, lon }], picked in the app (never written into this file).
+  function cleanGolf(g) {
+    if (!Array.isArray(g)) return [];
+    return g.filter((c) => c && Number.isFinite(+c.lat) && Number.isFinite(+c.lon))
+      .slice(0, 6).map((c) => ({ name: String(c.name || 'Course').slice(0, 60), lat: Math.round(c.lat * 1e4) / 1e4, lon: Math.round(c.lon * 1e4) / 1e4 }));
   }
   function cachedPrefs() {
     if (!prefs) { try { prefs = mergePrefs(JSON.parse(localStorage.getItem('bd-wx-prefs'))); } catch { prefs = mergePrefs(null); } }
@@ -34,7 +40,9 @@
     } catch { cachedPrefs(); }
     return prefs;
   }
-  async function savePrefs(p) {
+  // Saves only the parts given; the rest (for example golf courses when the Activities form is saved) is kept.
+  async function savePrefs(part) {
+    const p = { ...(prefs || cachedPrefs()), ...part };
     const r = await window.BDApp.post('/api/weather/prefs', { prefs: p });
     prefs = mergePrefs(r.prefs || p);
     localStorage.setItem('bd-wx-prefs', JSON.stringify(prefs));
@@ -88,7 +96,17 @@
     }
     return { s: Math.max(0, Math.min(10, s)), why };
   }
-  const tidyWhy = (w) => (w.includes('rain') || w.includes('snow') ? w.filter((x) => !/chance of rain/.test(x)) : w);
+  // Drops "chance of rain" when rain is certain, and folds several "feels like N°" into one range.
+  function tidyWhy(w) {
+    if (w.includes('rain') || w.includes('snow')) w = w.filter((x) => !/chance of rain/.test(x));
+    const f = w.map((x) => /^feels like (-?\d+)°$/.exec(x)).filter(Boolean).map((x) => Number(x[1]));
+    if (f.length < 2) return w;
+    const lo = Math.min(...f), hi = Math.max(...f);
+    const at = w.findIndex((x) => /^feels like/.test(x));
+    const out = w.filter((x) => !/^feels like/.test(x));
+    out.splice(at, 0, lo === hi ? `feels like ${lo}°` : `feels like ${lo}–${hi}°`);
+    return out;
+  }
 
   // The best stretch on a day: the activity's hours (daylight ones if it needs light), its length, the best average.
   function rate(a, fx, di, ctx, from = 0) {
@@ -589,5 +607,5 @@
     try { await savePrefs(p); window.BDApp.toast('Saved'); window.BDWeather.redraw(); } catch { window.BDApp.toast('Couldn’t save. Try again when online.'); }
   });
 
-  window.BDWxMore = { activities, fillWeekend, marineShell, fillMarine, loadPrefs };
+  window.BDWxMore = { activities, fillWeekend, marineShell, fillMarine, loadPrefs, savePrefs, cachedPrefs, rate, hourScore, ACTS };
 })();

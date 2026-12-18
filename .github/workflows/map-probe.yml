@@ -6,7 +6,8 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: python3 -u .github/probe/stadiums.py
+      - run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
+      - run: node .github/probe/sports.js

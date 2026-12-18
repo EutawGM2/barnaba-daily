@@ -663,3 +663,23 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .wxa-zone { margin: 8px 0; font-size: 14px; line-height: 1.45; }
 .wxa-zone summary { cursor: pointer; padding: 4px 0; }
 .wxa-zone p { margin: 6px 0; }
+
+/* Weather → Sports */
+.wxs-game { padding: 12px 0; border-bottom: 1px solid var(--hair); }
+.wxs-game:last-of-type { border-bottom: 0; }
+.wxs-game.indoor { padding: 8px 0; }
+.wxs-t { font-family: var(--display); font-size: 18px; margin: 0 0 2px; line-height: 1.25; }
+.wxs-meta { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.wxs-now { margin: 8px 0 4px; font-size: 15px; }
+.wxs-roof { margin: 6px 0; font-size: 14px; }
+.wxs-chg { margin: 4px 0; font-size: 13px; font-weight: 600; color: var(--accent); }
+.wxs-facts th { width: 28%; }
+.wxs-hours { margin: 8px 0 0; font-size: 14px; }
+.wxs-hours summary { cursor: pointer; padding: 4px 0; color: var(--accent); }
+.wxs-found { list-style: none; padding: 0; margin: 8px 0; }
+.wxs-found li { padding: 8px 0; border-bottom: 1px solid var(--hair); font-size: 14px; }
+.wxs-found .btn { margin-top: 6px; }
+.wxs-game .linkish { background: none; border: 0; padding: 6px 0 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.wxa-set form[data-wxs-find] label { width: 100%; }
+.wxa-set form[data-wxs-find] input { flex: 1; min-width: 0; }
+#wxs p.muted { font-size: 14px; margin: 8px 0; }

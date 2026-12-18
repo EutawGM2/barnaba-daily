@@ -303,13 +303,16 @@ def summarize(key: str, lg: dict, games: list[dict], teams: dict, pi: dict, labe
                              "OUP"[0 if ou > 0 else 1 if ou < 0 else 2] if ou is not None else ""])
 
     out_teams = {}
+    college = key.startswith("ncaa")
     for tid, t in T.items():
+        if college and len(t["cov"]) < 3:  # small schools that played a top team once or twice
+            continue
         nm = teams.get(tid, {})
         o = {k: t[k] for k in ("su", "ats", "ou", "hats", "aats", "fats", "dats", "fsu", "dsu", "hsu", "asu")}
         o.update({"a": nm.get("a", ""), "n": nm.get("n", ""), "s": nm.get("s", ""), "g": t["g"],
                   "ppg": round(t["pf"] / t["g"], 1) if t["g"] else None, "opp": round(t["pa"] / t["g"], 1) if t["g"] else None,
                   "cov": round(sum(t["cov"]) / len(t["cov"]), 1) if t["cov"] else None,
-                  "last": t["log"][-10:]})
+                  "last": t["log"][-(6 if college else 10):]})
         # Streaks: covers (or non-covers) in a row, and overs/unders in a row.
         for key2, idx, words in (("ats_streak", 6, "WL"), ("ou_streak", 7, "OU")):
             seq = [x[idx] for x in t["log"] if x[idx] in words]
@@ -360,6 +363,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--league", choices=list(LEAGUES))
+    ap.add_argument("--out", help="with --dry-run, also write each league's summary to this folder")
     args = ap.parse_args()
     cache = load_cache()
     kv = None
@@ -377,6 +381,10 @@ def main() -> None:
             continue
         save_cache(cache)
         if args.dry_run:
+            if args.out:
+                os.makedirs(args.out, exist_ok=True)
+                with open(os.path.join(args.out, f"trends-{key}.json"), "w") as f:
+                    json.dump(out, f)
             t = out["trends"]
             print(f"  home ATS {t['hats']}, favorites ATS {t['fats']}, over/under {t['ou']}, avg total {t['avg_pts']} vs line {t['avg_line']}")
             for tid in out["top"]["ats"][:3]:

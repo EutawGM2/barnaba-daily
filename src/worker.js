@@ -107,6 +107,14 @@ async function route(request, env, url, ctx) {
     return json(out);
   }
 
+  // Sports Desk → Betting: records against the spread, worked out twice a day by the trends job (ingest/trends.py).
+  // Passed through as stored, without parsing, to stay inside the CPU limit.
+  if (path === '/api/sports/trends' && method === 'GET') {
+    const lg = url.searchParams.get('league') || '';
+    if (!['nfl', 'ncaaf', 'nba', 'ncaab', 'mlb'].includes(lg)) return json({ error: 'unknown_league' }, 400);
+    const body = await env.CACHE.get(`trends:${lg}`);
+    return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=600' } });
+  }
   // Scores tab: ESPN scoreboards and box scores, passed through (see src/sports.js).
   if (path.startsWith('/api/sports/') && method === 'GET') return (await sportsProxy(url)) || json({ error: 'not_found' }, 404);
 

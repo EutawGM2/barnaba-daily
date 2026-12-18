@@ -33,8 +33,13 @@ http.createServer(async (q, s) => {
   const t = Date.now();
   await p.click('[data-wxv-sec="history"]'); await p.waitForSelector('.wxv-hist', { timeout: 120000 }); await p.waitForTimeout(4000);
   console.log('HIST after', Math.round((Date.now() - t) / 1000), 's', (await p.locator('#wxv').innerText()).replace(/\s+/g, ' '));
-  await p.fill('[data-wxv-look] input', '2016-01-23'); await p.click('[data-wxv-look] button'); await p.waitForSelector('[data-wxv-save]', { timeout: 60000 });
+  await p.fill('[data-wxv-look] input', '2016-01-23'); await p.click('[data-wxv-look] button');
+  await p.waitForSelector('[data-wxv-save]', { timeout: 30000 }).catch(() => {});
   console.log('LOOK', (await p.locator('#wxv-look').innerText()).replace(/\s+/g, ' '));
+  await p.waitForTimeout(20000);
+  await p.fill('[data-wxv-look] input', '2009-12-19'); await p.click('[data-wxv-look] button');
+  await p.waitForSelector('[data-wxv-save]', { timeout: 30000 }).catch(() => {});
+  console.log('LOOK2', (await p.locator('#wxv-look').innerText()).replace(/\s+/g, ' '));
   console.log('ERRORS', JSON.stringify(errs));
   await b.close(); process.exit(0);
 });

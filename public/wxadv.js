@@ -153,7 +153,7 @@
     </section>
     <section class="wxd-card" aria-label="What changed"><h2 class="sc label">Since Yesterday’s Runs</h2>
       ${c.prev ? (changes.length ? `<ul class="wxa-notes">${changes.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="muted">No big changes in the coming week since yesterday’s model runs.</p>')
-        : '<p class="muted">Earlier runs aren’t available right now.</p>'}
+        : c.prevDone ? '<p class="muted">Earlier runs aren’t available right now.</p>' : '<p class="muted">Checking yesterday’s runs…</p>'}
     </section>`;
   }
   // Compare the models' typical (median) numbers now with what the same models said a day ago.

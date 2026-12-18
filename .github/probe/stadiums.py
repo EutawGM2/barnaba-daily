@@ -56,47 +56,19 @@ for (path, name), v in venues.items():
     except Exception as ex:
         print("GEOERR", name, ex)
 print("GEOCODED", len(geo), flush=True)
-pitches = {}
-for sport, key in [("baseball", "baseball/mlb")]:
-    pts = [ll for (pa, _), ll in geo.items() if pa == key]
-    union = "".join(f'way(around:450,{la},{lo})["leisure"="pitch"]["sport"~"{sport}"];' for la, lo in pts)
-    try:
-        o = overpass(f"[out:json][timeout:240];({union});out geom;")
-        ways = [[(n["lat"], n["lon"]) for n in w["geometry"]] for w in o.get("elements", []) if w.get("geometry")]
-        pitches[key] = [w[:-1] if w[0] == w[-1] else w for w in ways if len(w) >= 4]
-        print("PITCHES", key, len(pitches[key]), flush=True)
-    except Exception as ex:
-        print("OVERR", key, ex, flush=True); pitches[key] = []
+MISSING = {"Oriole Park at Camden Yards", "Wrigley Field", "Busch Stadium", "Target Field", "Angel Stadium", "Citi Field", "Dodger Stadium", "Fenway Park", "Comerica Park", "Rate Field", "T-Mobile Park", "Chase Field", "Globe Life Field", "loanDepot park", "Truist Park"}
 for (path, name), (lat, lon) in geo.items():
-    v = venues[(path, name)]
-    sport = "american_football" if "football" in path else "baseball"
-    rec = {"lat": round(lat, 4), "lon": round(lon, 4), "city": v["city"], "state": v["state"], "indoor": v["indoor"], "home": v["home"], "league": "nfl" if "football" in path else "mlb"}
-    near = [w for w in pitches.get(path, []) if dist((lat, lon), (sum(p[0] for p in w) / len(w), sum(p[1] for p in w) / len(w))) < 500]
-    if near:
-        w = max(near, key=area)
-        print("RAW", json.dumps({"name": name, "league": rec["league"], "indoor": v["indoor"], "home": v["home"], "ways": [[[round(x, 6), round(y, 6)] for x, y in ww] for ww in near]}), flush=True)
-        cen = (sum(p[0] for p in w) / len(w), sum(p[1] for p in w) / len(w))
-        rec["lat"], rec["lon"] = round(cen[0], 4), round(cen[1], 4)
-        if sport == "american_football":
-            # long axis: bearing of the longest side
-            sides = [(dist(w[i], w[(i + 1) % len(w)]), bearing(w[i], w[(i + 1) % len(w)])) for i in range(len(w))]
-            rec["axis"] = round(max(sides)[1] % 180)
-        else:
-            best = None
-            n = len(w)
-            for i in range(n):
-                p, a, b = w[i], w[i - 1], w[(i + 1) % n]
-                la, lb = dist(p, a), dist(p, b)
-                if la < 60 or lb < 60: continue
-                ang = (bearing(p, b) - bearing(p, a) + 360) % 360
-                ang = min(ang, 360 - ang)
-                if 75 <= ang <= 105:
-                    score = abs(ang - 90) - (la + lb) / 100
-                    if best is None or score < best[0]: best = (score, i, ang)
-            if best:
-                p = w[best[1]]
-                rec["cf"] = round(bearing(p, cen))
-                rec["plate"] = [round(p[0], 5), round(p[1], 5)]
-    out[name] = rec
-    print("OK", name, json.dumps(rec), flush=True)
-print("TABLE " + json.dumps(out))
+    if name not in MISSING: continue
+    q = f'[out:json][timeout:90];nwr(around:650,{lat},{lon})["leisure"="pitch"];out geom;'
+    try:
+        o = overpass(q); time.sleep(3)
+    except Exception as ex:
+        print("OVERR", name, ex, flush=True); time.sleep(10); continue
+    ways = []
+    for e in o.get("elements", []):
+        if e.get("geometry"): ways.append([[round(n["lat"], 6), round(n["lon"], 6)] for n in e["geometry"]])
+        elif e.get("members"):
+            pts = [[round(n["lat"], 6), round(n["lon"], 6)] for m in e["members"] if m.get("role") in ("outer", "") and m.get("geometry") for n in m["geometry"]]
+            if pts: ways.append(pts)
+    ways = [w for w in ways if len(w) >= 4 and area([tuple(x) for x in w]) > 6000]
+    print("RAW", json.dumps({"name": name, "league": "mlb", "geo": [lat, lon], "ways": ways}), flush=True)

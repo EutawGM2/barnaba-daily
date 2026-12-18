@@ -3,3 +3,4 @@ node_modules/
 __pycache__/
 .dev.vars
 public/version.json
+.cache/

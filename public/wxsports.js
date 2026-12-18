@@ -1,4 +1,4 @@
-// Barnaba Daily: the Weather tab's Sports page. Plain JavaScript, no build step.
+// Barnaba Daily: the Sports Desk's Weather page (it began on the Weather tab). Plain JavaScript, no build step.
 // Games come from the app's own ESPN scoreboard proxy; the weather for every outdoor game comes from Open-Meteo
 // (one request for all the stadiums at once), straight from the phone, free and with no key.
 // Stadium positions and which way each field points were measured once from OpenStreetMap (see STADIUMS).
@@ -163,17 +163,18 @@
       seen.add(e.id);
       const st = e.status && e.status.type && e.status.type.state, t = Date.parse(e.date);
       return st !== 'post' && t > Date.now() - 4 * 36e5 && t < Date.now() + 8 * 864e5;
-    }).map((e) => {
+    }).map((e) => toGame(e, lg));
+  }
+  function toGame(e, lg) {
       const c = e.competitions[0], v = c.venue || {}, a = v.address || {};
       const team = (side) => (c.competitors || []).find((t) => t.homeAway === side) || {};
       const home = team('home').team || {}, away = team('away').team || {};
       return {
-        id: `${lg.k}-${e.id}`, league: lg, date: e.date, live: e.status.type.state === 'in',
+        id: `${lg.k}-${e.id}`, league: lg, date: e.date, live: ((e.status || c.status || {}).type || {}).state === 'in',
         title: `${away.shortDisplayName || away.displayName || '?'} ${c.neutralSite ? 'vs.' : 'at'} ${home.shortDisplayName || home.displayName || '?'}`,
         teams: [home.displayName, away.displayName], bowl: (c.notes && c.notes[0] && c.notes[0].headline) || '',
         venue: v.fullName || '', city: [a.city, a.state || a.country].filter(Boolean).join(', '), country: a.country || '', indoor: !!v.indoor, v,
       };
-    });
   }
   async function watched() {
     try {
@@ -270,7 +271,8 @@
     const when = `${etDay(g.date)} · ${etClock(g.date)} ET${g.live ? ' · <b>Live now</b>' : ''}`;
     const where = `${esc(g.venue)}${g.city ? `, ${esc(g.city)}` : ''}`;
     const head = `<h3 class="wxs-t">${tag}</h3><div class="wxs-meta">${when}${g.bowl ? ` · ${esc(g.bowl)}` : ''}<br>${where}</div>`;
-    if (p && p.roof === 'dome') return `<article class="wxs-game indoor">${head}<p class="wxs-roof">🏟️ ${ROOF.dome}: the weather won’t matter.</p></article>`;
+    if (!p) return `<article class="wxs-game">${head}<p class="muted">Couldn’t find where this game is played.</p></article>`;
+    if (p.roof === 'dome') return `<article class="wxs-game indoor">${head}<p class="wxs-roof">🏟️ ${ROOF.dome}: the weather won’t matter.</p></article>`;
     if (r.far) return `<article class="wxs-game">${head}<p class="muted">The hour-by-hour forecast reaches this game closer to the day.</p></article>`;
     const H = W();
     const roofNote = p.roof === 'retract' ? `<p class="wxs-roof">🏟️ Retractable roof: the team decides near game time. ${r.thunder || r.maxPop >= 40 || r.kickT < 50 || r.kickT > 88 ? 'Expect it closed.' : 'This is the weather if it’s open.'}</p>` : '';
@@ -471,5 +473,17 @@
     } catch { box.innerHTML = '<p class="muted">Couldn’t search right now.</p>'; }
   });
 
-  window.BDWxSports = { shell, fill, _test: { mlbWind, nflWind, density } };
+  // One game's weather card, for the Game Day page: e is an ESPN event (scoreboard or schedule shape), lgKey nfl/ncaaf/mlb.
+  async function oneGame(e, lgKey) {
+    const lg = LEAGUES.find((x) => x.k === lgKey);
+    if (!lg || !e || !e.competitions) return '';
+    const g = toGame(e, lg);
+    const p = await placeOf(g).catch(() => null);
+    if (!p) return '';
+    if (p.roof === 'dome' || Date.parse(g.date) > Date.now() + 15 * 864e5) return gameCard({ g, p, far: p.roof !== 'dome' }, false);
+    const f = (await forecasts([p], `hourly=${HOURLY}&past_days=1&forecast_days=16&timezone=GMT`))[0];
+    return gameCard(f ? gameReport(g, f, p) : { g, p, far: true }, false);
+  }
+
+  window.BDWxSports = { shell, fill, oneGame, _test: { mlbWind, nflWind, density } };
 })();

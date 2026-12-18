@@ -1051,8 +1051,8 @@
   let boxSide = null;
 
   const isScores = (r) => SCORES_RE.test(r || '') || BOX_RE.test(r || '');
-  const sportsSub = (on) => `<nav class="subtabs" aria-label="Sports Desk">
-    <a href="#sports"${on === 'news' ? ' aria-current="page"' : ''}>Headlines</a><a href="#scores"${on === 'scores' ? ' aria-current="page"' : ''}>Scores</a></nav>`;
+  const SPORTS_SUBS = [['news', '#sports', 'Headlines'], ['scores', '#scores', 'Scores'], ['gameday', '#sports/gameday', 'Game Day'], ['betting', '#sports/betting', 'Betting'], ['weather', '#sports/weather', 'Weather']];
+  const sportsSub = (on) => `<nav class="subtabs" aria-label="Sports Desk">${SPORTS_SUBS.map(([k, h, n]) => `<a href="${h}"${on === k ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
   const leagueChips = (on) => `<nav class="sb-leagues" aria-label="Leagues">${LEAGUES.map(([k, n]) =>
     `<a href="#scores/${k}"${k === on ? ' aria-current="page"' : ''}>${esc(n)}</a>`).join('')}</nav>`;
   const hex = (c) => (/^[0-9a-f]{6}$/i.test(c || '') ? ` style="--tc:#${c}"` : '');
@@ -1437,7 +1437,14 @@
   }
 
   // The Weather tab lives in weather.js; #weather is the Overview, #weather/forecast the Forecast.
-  const isWeather = (r) => /^weather(\/(forecast|radar|activities|travel|marine|sports|advanced))?$/.test(r || '');
+  const isWeather = (r) => /^weather(\/(forecast|radar|activities|travel|marine|advanced))?$/.test(r || '');
+  // Sports Desk → Game Day, Betting and Weather live in sportsdesk.js.
+  const isSportsPage = (r) => /^sports\/(gameday|betting(\/(nfl|ncaaf|nba|ncaab|mlb))?|weather)$/.test(r || '');
+  const isSportsy = (r) => isScores(r) || isSportsPage(r);
+  function showSports(force) {
+    if (!window.BDSports) { view.innerHTML = `${sportsSub('')}<p class="muted">Loading…</p>`; return Promise.resolve(); }
+    return Promise.resolve(window.BDSports.show(view, current.slice(7), force));
+  }
   const isTradePage = (r) => /^trade\/(opps|calendar)$/.test(r || '');
   function showWeather(force) {
     if (!window.BDWeather) { view.innerHTML = '<p class="muted">Loading…</p>'; return Promise.resolve(); }
@@ -1447,22 +1454,24 @@
   function route() {
     closeSheet();
     const name = decodeURIComponent((location.hash || '#front').slice(1));
-    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) || isWeather(name) || isTradePage(name) ? name : 'front';
+    if (name === 'weather/sports') { location.replace('#sports/weather'); return; } // the page moved to the Sports Desk
+    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) || isSportsPage(name) || isWeather(name) || isTradePage(name) ? name : 'front';
     const changed = next !== current;
     current = next;
     stopScoresTimer();
     if (changed && !isScores(next)) scoresPick = null;
-    const navTab = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : current;
+    const navTab = isSportsy(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : current;
     tabsNav.querySelectorAll('a').forEach((a) => {
       if (a.dataset.tab === navTab) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }
       else a.removeAttribute('aria-current');
     });
     if (changed && window.scrollY > 200) window.scrollTo(0, document.querySelector('.tabs').offsetTop);
-    if (!TABS.includes(current)) view.className = isScores(current) ? 'd-sports' : isWeather(current) ? 'd-weather' : isTradePage(current) ? 'd-trade' : '';
+    if (!TABS.includes(current)) view.className = isSportsy(current) ? 'd-sports' : isWeather(current) ? 'd-weather' : isTradePage(current) ? 'd-trade' : '';
     severeBanner();
     if (!isWeather(current) && window.BDWeather) window.BDWeather.leave(); // stop the radar loop
     if (current.startsWith('read/')) showReader(current.slice(5));
     else if (isWeather(current)) showWeather();
+    else if (isSportsPage(current)) showSports();
     else if (isTradePage(current)) { if (window.BDTrade) window.BDTrade.show(view, current.split('/')[1]); }
     else if (SCORES_RE.test(current)) showScores(current.split('/')[1]);
     else if (BOX_RE.test(current)) showBox(current);
@@ -1555,11 +1564,12 @@
       const done = () => { ptr.style.height = '0'; };
       if (TABS.includes(current)) showFeed(current, { refresh: true }).then(done);
       else if (isWeather(current)) showWeather(true).then(done);
+      else if (isSportsPage(current)) showSports(true).then(done);
       else if (isTradePage(current) && window.BDTrade) Promise.resolve(window.BDTrade.show(view, current.split('/')[1])).then(done);
       else { route(); done(); }
     } else ptr.style.height = '0';
     pulling = false;
-    const here = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : current;
+    const here = isSportsy(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : current;
     const order = ['front', 'weather', ...TABS.slice(1)]; // swipe order matches the tab bar
     // A deliberate swipe: long, mostly flat, and not a slow drag.
     if (tracking && Math.abs(dx) > 110 && Math.abs(dy) < 40 && Math.abs(dx) > Math.abs(dy) * 3 && Date.now() - st0 < 700 && order.includes(here)) {
@@ -1605,7 +1615,22 @@
 
   if (store.get('bd-theme-v', 'system') !== 'system') applyTheme(store.get('bd-theme-v'));
   // Helpers shared with trade.js.
-  window.BDApp = { esc, link, remember, actions, ago, post, toast, safeUrl, refreshTab: () => TABS.includes(current) && showFeed(current, { refresh: true }) };
+  // Game Day: the newest Sports Desk stories that name a team.
+  async function teamNews(word, n = 5) {
+    let d = store.get('bd-feed-sports', null);
+    if (!d) {
+      try { d = await (await fetch('/api/feed?tab=sports')).json(); store.set('bd-feed-sports', d); } catch { return ''; }
+    }
+    const re = new RegExp(`\\b${String(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    const seen = new Set();
+    const all = [d.lead, ...(d.secondary || []), ...(d.stories || []), ...(d.boxes || []).flatMap((b) => b.stories || [])]
+      .filter((x) => x && !seen.has(x.id) && seen.add(x.id) && re.test(`${x.title} ${x.summary || ''}`))
+      .sort((a, b) => (b.published_at || 0) - (a.published_at || 0));
+    resetThumbs();
+    return all.slice(0, n).map((x) => itemHtml(x, false)).join('');
+  }
+
+  window.BDApp = { esc, link, remember, actions, ago, post, toast, safeUrl, sportsSub, myTeams, teamNews, refreshTab: () => TABS.includes(current) && showFeed(current, { refresh: true }) };
 
   route();
   loadLive(); // for the severe weather banner on every tab

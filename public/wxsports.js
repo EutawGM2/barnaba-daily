@@ -150,12 +150,18 @@
   ];
   const ymd = (t) => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }).replace(/-/g, '');
   async function gamesFor(lg) {
-    const from = ymd(Date.now()), to = ymd(Date.now() + 7 * 864e5);
-    const q = lg.k === 'nfl' ? `league=nfl&dates=${from}-${to}` : lg.k === 'ncaaf' ? `league=ncaaf&groups=80&limit=200&dates=${from}-${to}` : `league=mlb&limit=200&dates=${from}-${ymd(Date.now() + 2 * 864e5)}`;
-    const d = await getJson(`/api/sports/scoreboard?${q}`);
-    return (d.events || []).filter((e) => {
-      const st = e.status && e.status.type && e.status.type.state;
-      return st !== 'post' && Date.parse(e.date) > Date.now() - 4 * 36e5;
+    // ESPN no longer takes date ranges: football asks for the current week (bowl season in December and January),
+    // baseball asks day by day for the next three days.
+    const month = new Date().getMonth();
+    const qs = lg.k === 'nfl' ? ['league=nfl'] : lg.k === 'ncaaf' ? [`league=ncaaf&groups=80&limit=200${month === 11 || month === 0 ? '&seasontype=3' : ''}`]
+      : [0, 1, 2].map((i) => `league=mlb&limit=200&dates=${ymd(Date.now() + i * 864e5)}`);
+    const all = (await Promise.all(qs.map((q) => getJson(`/api/sports/scoreboard?${q}`)))).flatMap((d) => d.events || []);
+    const seen = new Set();
+    return all.filter((e) => {
+      if (seen.has(e.id)) return false;
+      seen.add(e.id);
+      const st = e.status && e.status.type && e.status.type.state, t = Date.parse(e.date);
+      return st !== 'post' && t > Date.now() - 4 * 36e5 && t < Date.now() + 8 * 864e5;
     }).map((e) => {
       const c = e.competitions[0], v = c.venue || {}, a = v.address || {};
       const team = (side) => (c.competitors || []).find((t) => t.homeAway === side) || {};

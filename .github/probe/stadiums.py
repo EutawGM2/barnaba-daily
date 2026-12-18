@@ -73,6 +73,7 @@ for (path, name), (lat, lon) in geo.items():
     near = [w for w in pitches.get(path, []) if dist((lat, lon), (sum(p[0] for p in w) / len(w), sum(p[1] for p in w) / len(w))) < 500]
     if near:
         w = max(near, key=area)
+        print("RAW", json.dumps({"name": name, "league": rec["league"], "indoor": v["indoor"], "home": v["home"], "ways": [[[round(x, 6), round(y, 6)] for x, y in ww] for ww in near]}), flush=True)
         cen = (sum(p[0] for p in w) / len(w), sum(p[1] for p in w) / len(w))
         rec["lat"], rec["lon"] = round(cen[0], 4), round(cen[1], 4)
         if sport == "american_football":

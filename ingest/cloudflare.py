@@ -32,17 +32,39 @@ class D1:
                 return db["uuid"]
         sys.exit(f"D1 database '{DB_NAME}' not found. Run the Deploy workflow first; it creates the database.")
 
+    # Cloudflare now and then answers with a passing hiccup: a server error, "internal error" (7429),
+    # "Authentication error" (10000) with a token that works a moment later, or no answer at all.
+    # Those are tried again, waiting a little longer each time; a real mistake in the SQL is not.
+    TRANSIENT = {7429, 10000, 10001, 10013}
+
     def query(self, sql: str, params: list | None = None) -> list[dict]:
-        for attempt in range(3):
-            r = requests.post(f"{self.base}/{self.id}/query", headers=self.headers,
-                              json={"sql": sql, "params": params or []}, timeout=60)
-            if r.status_code < 500:
-                break
-            time.sleep(2 * (attempt + 1))
-        data = r.json()
-        if not data.get("success"):
-            raise RuntimeError(f"D1 error: {data.get('errors')}")
-        return data["result"][0].get("results", [])
+        problem = None
+        for attempt in range(5):
+            if attempt:
+                time.sleep(3 * 2 ** (attempt - 1))  # 3, 6, 12, 24 seconds
+            try:
+                r = requests.post(f"{self.base}/{self.id}/query", headers=self.headers,
+                                  json={"sql": sql, "params": params or []}, timeout=60)
+            except requests.RequestException as ex:
+                problem = f"no answer ({type(ex).__name__})"
+                continue
+            if r.status_code >= 500:
+                problem = f"HTTP {r.status_code}"
+                continue
+            try:
+                data = r.json()
+            except ValueError:
+                problem = f"HTTP {r.status_code}, not JSON"
+                continue
+            if data.get("success"):
+                return data["result"][0].get("results", [])
+            errors = data.get("errors") or []
+            if any(e.get("code") in self.TRANSIENT for e in errors if isinstance(e, dict)):
+                problem = f"D1 error: {errors}"
+                print(f"  D1 hiccup, trying again: {errors}")
+                continue
+            raise RuntimeError(f"D1 error: {errors}")
+        raise RuntimeError(f"D1 still failing after 5 tries: {problem}")
 
 
 class KV:

@@ -70,7 +70,21 @@ def _gemini(model: str, system: str, prompt: str) -> dict:
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise AIError("GEMINI_API_KEY is not set")
-    r = requests.post(
+    try:
+        r = _post_gemini(model, key, system, prompt)
+    except requests.RequestException as ex:  # timed out or the connection dropped: counts as one failed try
+        raise AIError(f"no answer ({type(ex).__name__})") from None
+    if r.status_code != 200:
+        raise AIError(f"HTTP {r.status_code}: {_short(r)}")
+    try:
+        parts = r.json()["candidates"][0]["content"]["parts"]
+    except (KeyError, IndexError, ValueError):
+        raise AIError(f"no answer: {r.text[:300]}") from None
+    return _parse("".join(p.get("text", "") for p in parts))
+
+
+def _post_gemini(model: str, key: str, system: str, prompt: str) -> requests.Response:
+    return requests.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
         headers={"x-goog-api-key": key, "Content-Type": "application/json"},
         json={
@@ -80,27 +94,27 @@ def _gemini(model: str, system: str, prompt: str) -> dict:
         },
         timeout=180,
     )
-    if r.status_code != 200:
-        raise AIError(f"HTTP {r.status_code}: {_short(r)}")
-    try:
-        parts = r.json()["candidates"][0]["content"]["parts"]
-    except (KeyError, IndexError):
-        raise AIError(f"no answer: {r.text[:300]}") from None
-    return _parse("".join(p.get("text", "") for p in parts))
 
 
 def _claude(system: str, prompt: str, model: str = CLAUDE_MODEL) -> dict:
     key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not key:
         raise AIError("ANTHROPIC_API_KEY is not set")
-    r = requests.post(
+    try:
+        r = _post_claude(model, key, system, prompt)
+    except requests.RequestException as ex:
+        raise AIError(f"no answer ({type(ex).__name__})") from None
+    if r.status_code != 200:
+        raise AIError(f"HTTP {r.status_code}: {r.text[:300]}")
+    text = "".join(b.get("text", "") for b in r.json().get("content", []) if b.get("type") == "text")
+    return _parse(text)
+
+
+def _post_claude(model: str, key: str, system: str, prompt: str) -> requests.Response:
+    return requests.post(
         "https://api.anthropic.com/v1/messages",
         headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
         json={"model": model, "max_tokens": 8000, "system": system,
               "messages": [{"role": "user", "content": prompt + "\n\nReply with the JSON object only."}]},
         timeout=300,
     )
-    if r.status_code != 200:
-        raise AIError(f"HTTP {r.status_code}: {r.text[:300]}")
-    text = "".join(b.get("text", "") for b in r.json().get("content", []) if b.get("type") == "text")
-    return _parse(text)

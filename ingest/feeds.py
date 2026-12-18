@@ -135,6 +135,7 @@ FEEDS = [
      "source": "MLB.com", "team": "Baltimore Orioles"},
     {"name": "Camden Chat", "url": "https://www.camdenchat.com/rss/index.xml", "tab": "sports",
      "source": "Camden Chat", "team": "Baltimore Orioles"},
+    site("Birds Watcher", "https://birdswatcher.com/feed/", "sports", "birdswatcher.com", days=3, team="Baltimore Orioles"),
     # Roch Kubatko's "School of Roch" blog at MASN (Chris asked for it by name). MASN's own site isn't
     # reachable from the build machine to confirm a feed, so read MASN's Orioles stories through Google News.
     gnews('site:masnsports.com (Kubatko OR Orioles)', "sports", "MASN Orioles (Roch Kubatko)", days=3,
@@ -154,6 +155,7 @@ FEEDS = [
     {"name": "ESPN MLB", "url": f"{ESPN}/baseball/mlb/news?limit=30", "tab": "sports", "source": "ESPN", "espn": True,
      "fallback": gnews('site:espn.com MLB', "sports", 'ESPN MLB via Google News')},
     {"name": "CBS Sports", "url": "https://www.cbssports.com/rss/headlines/", "tab": "sports", "source": "CBS Sports"},
+    site("The Ringer", "https://www.theringer.com/rss/index.xml", "sports", "theringer.com", days=3),
     # Watchlist teams are added from D1 at run time.
 
     # ---------- Markets ----------
@@ -174,6 +176,7 @@ FEEDS += [
     site("Engadget", "https://www.engadget.com/rss.xml", "tech", "engadget.com"),
     site("9to5Mac", "https://9to5mac.com/feed/", "tech", "9to5mac.com"),
     site("Tom's Hardware", "https://www.tomshardware.com/feeds/all", "tech", "tomshardware.com"),
+    site("Tom's Guide", "https://www.tomsguide.com/feeds/all", "tech", "tomsguide.com"),
     site("VentureBeat", "https://venturebeat.com/feed/", "tech", "venturebeat.com"),
     site("MacRumors", "https://feeds.macrumors.com/MacRumors-All", "tech", "macrumors.com"),
     # AI box on the Tech tab

@@ -13,6 +13,17 @@
   const M = () => window.BDWxMore;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const getJson = (u, opts) => fetch(u, opts).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
+  // The free archive allows only so much per minute; right after the big history pull it may say "busy" (429).
+  // Wait and try again rather than give up.
+  async function getJsonPatient(u, onWait) {
+    for (let k = 0; ; k++) {
+      const r = await fetch(u);
+      if (r.ok) return r.json();
+      if (r.status !== 429 || k >= 3) throw new Error(`HTTP ${r.status}`);
+      if (onWait) onWait();
+      await new Promise((ok) => setTimeout(ok, 20000));
+    }
+  }
   const U = 'temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FNew_York';
   const LS = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* full */ } } };
   const nyDate = (ms = Date.now()) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
@@ -350,13 +361,13 @@
     </section>`;
   }
   // Look up a date, and the dates you've saved.
-  async function dayWeather(p, iso) {
+  async function dayWeather(p, iso, onWait) {
     const key = `bd-wx-day:${p.lat.toFixed(2)},${p.lon.toFixed(2)}:${iso}`;
     const c = LS.get(key);
     if (c) return c;
     const recentDay = iso > addDays(nyDate(), -8);
     const base = recentDay ? 'https://historical-forecast-api.open-meteo.com/v1/forecast' : 'https://archive-api.open-meteo.com/v1/archive';
-    const j = await getJson(`${base}?latitude=${p.lat}&longitude=${p.lon}&${U}&start_date=${iso}&end_date=${iso}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max`);
+    const j = await getJsonPatient(`${base}?latitude=${p.lat}&longitude=${p.lon}&${U}&start_date=${iso}&end_date=${iso}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max`);
     const v = { code: j.daily.weather_code[0], hi: j.daily.temperature_2m_max[0], lo: j.daily.temperature_2m_min[0], rain: j.daily.precipitation_sum[0], snow: j.daily.snowfall_sum[0], gust: j.daily.wind_gusts_10m_max[0] };
     if (!recentDay && v.hi !== null) LS.set(key, v);
     return v;
@@ -417,8 +428,12 @@
       climate(p, force).then((c) => { state.clim = c; }).catch(() => { state.climErr = true; }),
       recent(p).then((r) => { state.recent = r; }).catch(() => {}),
       (async () => { if (!state.county) { try { const pt = await getJson(`https://api.weather.gov/points/${p.lat.toFixed(4)},${p.lon.toFixed(4)}`, { headers: { Accept: 'application/geo+json' } }); state.county = pt.properties.county; } catch { /* none */ } } state.drought = await drought(state.county).catch(() => null); })(),
-      Promise.all(saved.map((s) => dayWeather(p, s.date).then((v) => [s.date, v]).catch(() => [s.date, null]))).then((a) => { state.dates = Object.fromEntries(a); }),
     ];
+    // Saved dates after the history (one at a time, so the archive isn't asked too much at once).
+    tasks.push(tasks[0].then(async () => {
+      state.dates = state.dates || {};
+      for (const s of saved) { try { state.dates[s.date] = await dayWeather(p, s.date); } catch { state.dates[s.date] = null; } paint(); }
+    }));
     tasks.forEach((t) => t.then(paint));
     await Promise.all(tasks);
     state.histLoading = false;
@@ -451,7 +466,7 @@
       if (!/^\d{4}-\d\d-\d\d$/.test(iso) || !lastD) return;
       state.lookDate = iso; state.look = null;
       const box = document.getElementById('wxv-look'); if (box) box.innerHTML = '<p class="muted">Looking…</p>';
-      try { state.look = await dayWeather(lastD.place, iso); } catch { if (box) box.innerHTML = '<p class="muted">Couldn’t look that up right now.</p>'; return; }
+      try { state.look = await dayWeather(lastD.place, iso, () => { const b = document.getElementById('wxv-look'); if (b) b.innerHTML = '<p class="muted">The weather archive is busy; trying again in a few seconds…</p>'; }); } catch { if (box) box.innerHTML = '<p class="muted">Couldn’t look that up right now.</p>'; return; }
       paint();
       return;
     }

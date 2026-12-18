@@ -51,6 +51,7 @@
     "Lambeau Field": [44.5013, -88.0622, 180, 'open'],
     "Las Vegas Ballpark": [36.1529, -115.3293, 43, 'open'],
     "Levi's Stadium": [37.4032, -121.9698, 152, 'open'],
+    "Lincoln Financial Field": [39.9008, -75.1675, 171, 'open'],
     "Lucas Oil Stadium": [39.7591, -86.1638, null, 'retract'],
     "Lumen Field": [47.5952, -122.3316, 0, 'open'],
     "M&T Bank Stadium": [39.278, -76.6227, 110, 'open'],
@@ -295,7 +296,7 @@
     facts.push(['Temperature', `${Math.round(r.kickT)}° at the start (feels like ${Math.round(r.feels)}°), ${Math.round(r.endT)}° at the end`]);
     facts.push(['Humidity', `${r.hum}%`]);
     const thin = Math.round((1 - r.rho / TYPICAL) * 100);
-    facts.push(['Air', `${thin > 0 ? `${thin}% thinner` : thin < 0 ? `${-thin}% heavier` : 'About the same'} than a typical 70° sea-level day · elevation ${r.elevFt.toLocaleString()} ft`]);
+    facts.push(['Air', `${thin > 0 ? `${thin}% thinner than` : thin < 0 ? `${-thin}% heavier than` : 'About the same as'} a typical 70° sea-level day · elevation ${r.elevFt.toLocaleString()} ft`]);
     if (g.league.field === 'mlb') {
       const ft = Math.round(1.2 * thin + 3 * (r.out || 0));
       facts.push(['Carry', `A 400-ft fly ball goes about ${ft >= 0 ? `${ft} ft farther` : `${-ft} ft shorter`} than normal${Math.abs(ft) >= 15 ? (ft > 0 ? ' — a hitter’s day' : ' — a pitcher’s day') : ''}`]);

@@ -20,10 +20,15 @@
   let prefs = null;
   function mergePrefs(p) {
     p = p || {};
-    return { walk: { ...DEFAULT_PREFS.walk, ...(p.walk || {}) }, school: { ...DEFAULT_PREFS.school, ...(p.school || {}) }, acts: Array.isArray(p.acts) ? p.acts : null, golf: cleanGolf(p.golf), trips: cleanGolf(p.trips, 12) };
+    return { walk: { ...DEFAULT_PREFS.walk, ...(p.walk || {}) }, school: { ...DEFAULT_PREFS.school, ...(p.school || {}) }, acts: Array.isArray(p.acts) ? p.acts : null, golf: cleanGolf(p.golf), trips: cleanGolf(p.trips, 12), dates: cleanDates(p.dates) };
   }
   // Places picked in the app (never written into this file): golf courses for the Sports page and extra
   // destinations for the Travel page, each [{ name, lat, lon }].
+  // Dates to look back on in Weather → Advanced: [{ label, date: 'YYYY-MM-DD' }].
+  function cleanDates(a) {
+    if (!Array.isArray(a)) return [];
+    return a.filter((x) => x && /^\d{4}-\d\d-\d\d$/.test(x.date) && x.date >= '1940-01-01').slice(0, 12).map((x) => ({ label: String(x.label || '').slice(0, 40), date: x.date }));
+  }
   function cleanGolf(g, max = 6) {
     if (!Array.isArray(g)) return [];
     return g.filter((c) => c && Number.isFinite(+c.lat) && Number.isFinite(+c.lon))

@@ -1,4 +1,4 @@
-// Barnaba Daily: the Weather tab's Sports page. Plain JavaScript, no build step.
+// Barnaba Daily: the Sports Desk's Weather page (it began on the Weather tab). Plain JavaScript, no build step.
 // Games come from the app's own ESPN scoreboard proxy; the weather for every outdoor game comes from Open-Meteo
 // (one request for all the stadiums at once), straight from the phone, free and with no key.
 // Stadium positions and which way each field points were measured once from OpenStreetMap (see STADIUMS).
@@ -163,7 +163,9 @@
       seen.add(e.id);
       const st = e.status && e.status.type && e.status.type.state, t = Date.parse(e.date);
       return st !== 'post' && t > Date.now() - 4 * 36e5 && t < Date.now() + 8 * 864e5;
-    }).map((e) => {
+    }).map((e) => toGame(e, lg));
+  }
+  function toGame(e, lg) {
       const c = e.competitions[0], v = c.venue || {}, a = v.address || {};
       const team = (side) => (c.competitors || []).find((t) => t.homeAway === side) || {};
       const home = team('home').team || {}, away = team('away').team || {};
@@ -173,7 +175,6 @@
         teams: [home.displayName, away.displayName], bowl: (c.notes && c.notes[0] && c.notes[0].headline) || '',
         venue: v.fullName || '', city: [a.city, a.state || a.country].filter(Boolean).join(', '), country: a.country || '', indoor: !!v.indoor, v,
       };
-    });
   }
   async function watched() {
     try {
@@ -471,5 +472,17 @@
     } catch { box.innerHTML = '<p class="muted">Couldn’t search right now.</p>'; }
   });
 
-  window.BDWxSports = { shell, fill, _test: { mlbWind, nflWind, density } };
+  // One game's weather card, for the Game Day page: e is an ESPN event (scoreboard or schedule shape), lgKey nfl/ncaaf/mlb.
+  async function oneGame(e, lgKey) {
+    const lg = LEAGUES.find((x) => x.k === lgKey);
+    if (!lg || !e || !e.competitions) return '';
+    const g = toGame(e, lg);
+    const p = await placeOf(g).catch(() => null);
+    if (!p) return '';
+    if (p.roof === 'dome' || Date.parse(g.date) > Date.now() + 15 * 864e5) return gameCard({ g, p, far: p.roof !== 'dome' }, false);
+    const f = (await forecasts([p], `hourly=${HOURLY}&past_days=1&forecast_days=16&timezone=GMT`))[0];
+    return gameCard(f ? gameReport(g, f, p) : { g, p, far: true }, false);
+  }
+
+  window.BDWxSports = { shell, fill, oneGame, _test: { mlbWind, nflWind, density } };
 })();

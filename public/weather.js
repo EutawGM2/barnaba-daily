@@ -8,7 +8,7 @@
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const UNITS = 'temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=America%2FNew_York';
   const FRESH = 10 * 60 * 1000; // ask again after 10 minutes
-  const SUBS = [['overview', 'Overview'], ['forecast', 'Forecast'], ['radar', 'Radar'], ['activities', 'Activities'], ['travel', 'Travel'], ['sports', 'Sports'], ['marine', 'Marine'], ['advanced', 'Advanced']];
+  const SUBS = [['overview', 'Overview'], ['forecast', 'Forecast'], ['radar', 'Radar'], ['activities', 'Activities'], ['travel', 'Travel'], ['marine', 'Marine'], ['advanced', 'Advanced']];
 
   // ---------- fetching ----------
   function urls(p) {
@@ -637,7 +637,7 @@
     let body;
     try {
       body = lastSub === 'forecast' ? forecast(d) : lastSub === 'activities' && more ? more.activities(d)
-        : lastSub === 'marine' && more ? more.marineShell() : lastSub === 'sports' && window.BDWxSports ? window.BDWxSports.shell()
+        : lastSub === 'marine' && more ? more.marineShell()
         : lastSub === 'travel' && window.BDWxTravel ? window.BDWxTravel.shell(d)
         : lastSub === 'advanced' && window.BDWxAdv ? window.BDWxAdv.shell() : overview(d);
     } catch (e) { body = `<p class="muted">Couldn’t read the forecast (${esc(e.message)}).</p>`; }
@@ -646,7 +646,6 @@
       ${d.stale ? 'Offline copy, ' : ''}updated ${age < 1 ? 'just now' : `${age} min ago`}.</p>`;
     if (lastSub === 'activities' && more) more.fillWeekend();
     if (lastSub === 'marine' && more) more.fillMarine(marineForce);
-    if (lastSub === 'sports' && window.BDWxSports) window.BDWxSports.fill(marineForce);
     if (lastSub === 'travel' && window.BDWxTravel) window.BDWxTravel.fill(d, marineForce);
     if (lastSub === 'advanced' && window.BDWxAdv) window.BDWxAdv.fill(d, marineForce);
     marineForce = false;
@@ -696,7 +695,7 @@
 
   async function show(view, sub, force) {
     if (force) { mountedFor = null; marineForce = true; }
-    if (['activities', 'sports', 'travel', 'advanced'].includes(sub) && window.BDWxMore) window.BDWxMore.loadPrefs().then(() => { if (lastSub === 'activities') draw(); else if (lastSub === 'sports' && window.BDWxSports) window.BDWxSports.fill(); else if (lastSub === 'travel') draw(); });
+    if (['activities', 'travel', 'advanced'].includes(sub) && window.BDWxMore) window.BDWxMore.loadPrefs().then(() => { if (lastSub === 'activities') draw(); else if (lastSub === 'travel') draw(); });
     viewEl = view;
     lastSub = SUBS.some(([k]) => k === sub) ? sub : 'overview';
     const want = lastSub;

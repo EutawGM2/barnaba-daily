@@ -135,6 +135,10 @@ FEEDS = [
      "source": "MLB.com", "team": "Baltimore Orioles"},
     {"name": "Camden Chat", "url": "https://www.camdenchat.com/rss/index.xml", "tab": "sports",
      "source": "Camden Chat", "team": "Baltimore Orioles"},
+    # Roch Kubatko's "School of Roch" blog at MASN (Chris asked for it by name). MASN's own site isn't
+    # reachable from the build machine to confirm a feed, so read MASN's Orioles stories through Google News.
+    gnews('site:masnsports.com (Kubatko OR Orioles)', "sports", "MASN Orioles (Roch Kubatko)", days=3,
+          source="MASN", team="Baltimore Orioles"),
     # Stars and Stripes FC covers all US soccer; USMNT stories are picked out by name.
     {"name": "Stars and Stripes FC", "url": "https://www.starsandstripesfc.com/rss/index.xml", "tab": "sports",
      "source": "Stars and Stripes FC"},

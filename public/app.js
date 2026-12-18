@@ -1527,12 +1527,14 @@
   });
 
   // Swipe left/right to move between sections; pull down at the top to refresh.
-  let sx = 0, sy = 0, tracking = false, pulling = false, pullDist = 0;
+  let sx = 0, sy = 0, st0 = 0, tracking = false, pulling = false, pullDist = 0;
   const ptr = document.getElementById('ptr');
   document.addEventListener('touchstart', (e) => {
     if (e.touches.length !== 1) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-    tracking = !e.target.closest('.tabs, .strip, .wx-grid, .bx-scroll, .sb-leagues, .wxd-chart, .wxd-legend, .mins, .wxd-map, .wxm-presets, .wxm-time, .seg');
+    // Rows that scroll sideways (tab bars, sub-tabs, charts) and form fields never change the section.
+    tracking = !e.target.closest('.tabs, .subtabs, .strip, .wx-grid, .bx-scroll, .sb-leagues, .wxd-chart, .wxd-legend, .mins, .wxd-map, .wxm-presets, .wxm-time, .seg, .wxt-chips, input, select, textarea, [data-noswipe]');
+    st0 = Date.now();
     pulling = window.scrollY <= 0 && !e.target.closest('.wxd-map');
     pullDist = 0;
   }, { passive: true });
@@ -1559,7 +1561,8 @@
     pulling = false;
     const here = isScores(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : current;
     const order = ['front', 'weather', ...TABS.slice(1)]; // swipe order matches the tab bar
-    if (tracking && Math.abs(dx) > 70 && Math.abs(dy) < 50 && order.includes(here)) {
+    // A deliberate swipe: long, mostly flat, and not a slow drag.
+    if (tracking && Math.abs(dx) > 110 && Math.abs(dy) < 40 && Math.abs(dx) > Math.abs(dy) * 3 && Date.now() - st0 < 700 && order.includes(here)) {
       const i = order.indexOf(here) + (dx < 0 ? 1 : -1);
       if (i >= 0 && i < order.length) location.hash = order[i];
     }

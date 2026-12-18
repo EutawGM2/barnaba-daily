@@ -157,9 +157,20 @@ async function route(request, env, url, ctx) {
   if (path === '/api/weather/prefs' && method === 'POST') {
     const b = await body(request);
     const s = JSON.stringify(b.prefs || {});
-    if (s.length > 4000) return json({ error: 'too_big' }, 400);
+    if (s.length > 8000) return json({ error: 'too_big' }, 400);
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('wx_prefs', ?)").bind(s).run();
     return json({ prefs: b.prefs || {} });
+  }
+  // Drought: the US Drought Monitor's weekly county numbers. Its server doesn't allow calls from a web page,
+  // so the Worker passes them through (no parsing; cached for 12 hours).
+  if (path === '/api/weather/drought' && method === 'GET') {
+    const fips = url.searchParams.get('fips') || '';
+    if (!/^\d{5}$/.test(fips)) return json({ error: 'bad_fips' }, 400);
+    const end = new Date(), start = new Date(Date.now() - 35 * 864e5);
+    const d = (t) => `${t.getUTCMonth() + 1}/${t.getUTCDate()}/${t.getUTCFullYear()}`;
+    const res = await fetch(`https://usdmdataservices.unl.edu/api/CountyStatistics/GetDroughtSeverityStatisticsByAreaPercent?aoi=${fips}&startdate=${d(start)}&enddate=${d(end)}&statisticsType=1`,
+      { headers: { accept: 'application/json' }, cf: { cacheTtl: 43200, cacheEverything: true } });
+    return new Response(res.ok ? res.body : '[]', { status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=21600' } });
   }
   if (path === '/api/weather/place' && method === 'POST') {
     const place = await setPlace(env, await body(request));

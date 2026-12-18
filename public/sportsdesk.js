@@ -194,7 +194,7 @@
   function leagueTrends(T, lg) {
     const t = T.trends;
     if (!t || !t.games) return '<p class="muted">The season hasn’t started, so there are no records yet.</p>';
-    const row = (label, r) => `<tr><th scope="row">${label}</th><td><b>${pct(r) ?? '—'}%</b>${bar(pct(r))}<br><span class="muted">${rec(r)}</span></td></tr>`;
+    const row = (label, r) => `<tr><th scope="row">${label}</th><td><span class="sd-nw"><b>${pct(r) ?? '—'}%</b>${bar(pct(r))}</span><br><span class="muted">${rec(r)}</span></td></tr>`;
     const unit = lg === 'mlb' ? 'runs' : 'points';
     const rows = [];
     if (lg !== 'mlb') rows.push(row('Home teams against the spread', t.hats), row('Favorites against the spread', t.fats));

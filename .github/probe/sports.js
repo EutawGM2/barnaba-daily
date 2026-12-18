@@ -7,7 +7,9 @@ http.createServer(async (q, s) => {
   const u = new URL(q.url, 'http://x');
   if (u.pathname === '/api/sports/scoreboard') {
     const lg = u.searchParams.get('league'); u.searchParams.delete('league');
-    const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${ESPN[lg]}/scoreboard?${u.searchParams}`);
+    const eu = `https://site.api.espn.com/apis/site/v2/sports/${ESPN[lg]}/scoreboard?${u.searchParams}`;
+    const r = await fetch(eu, { headers: { 'user-agent': 'BarnabaDaily/1.0 (personal news app)' } });
+    console.log('ESPN', r.status, eu);
     s.writeHead(r.status, { 'content-type': 'application/json' }); return s.end(await r.text());
   }
   if (u.pathname === '/api/watchlists') { s.writeHead(200); return s.end(JSON.stringify({ lists: { nfl: ['Baltimore Ravens'], mlb: ['Baltimore Orioles'] } })); }

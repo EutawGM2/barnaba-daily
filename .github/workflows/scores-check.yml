@@ -48,16 +48,16 @@ jobs:
             echo "$1: $code $(jq -c '{events: (.events // [] | length), box: (.boxscore != null), state: (.header.competitions[0].status.type.state // null)}' out.json 2>/dev/null)"
           }
           pick() { jq -r --arg s "$1" '[.events[]? | select(.status.type.state==$s)][0].id // empty' "$2"; }
-          for l in nfl nba ncaab; do keep "b-$l" "scoreboard?league=$l"; cp out.json "b-$l.json"; done
+          for l in nfl nba nhl ncaab; do keep "b-$l" "scoreboard?league=$l"; cp out.json "b-$l.json"; done
           keep b-ncaaf "scoreboard?league=ncaaf&groups=80&limit=300"; cp out.json b-ncaaf.json
           keep b-mlb "scoreboard?league=mlb&dates=20260915"; cp out.json b-mlb.json
-          for l in nfl nba ncaab; do
+          for l in nfl nba nhl ncaab; do
             for st in in post pre; do ev=$(pick $st "b-$l.json"); [ -n "$ev" ] && keep "s-$l-$st" "summary?league=$l&event=$ev"; done
           done
           ev=$(pick post b-mlb.json); [ -n "$ev" ] && keep s-mlb-post "summary?league=mlb&event=$ev"
           ev=$(pick pre b-ncaaf.json); [ -n "$ev" ] && keep s-ncaaf-pre "summary?league=ncaaf&event=$ev"
           for c in fifa.world fifa.worldq.concacaf concacaf.nations.league concacaf.gold fifa.friendly; do keep "u-$c" "schedule?league=soccer:$c&team=660"; done
           keep s-usa-post "summary?league=soccer:fifa.friendly&event=401930977"
-          echo "bad league: $(curl -sS "$URL/api/sports/scoreboard?league=nhl" -w ' %{http_code}')"
+          echo "bad league: $(curl -sS "$URL/api/sports/scoreboard?league=xfl" -w ' %{http_code}')"
           echo "bad event: $(curl -sS "$URL/api/sports/summary?league=nfl&event=abc" -w ' %{http_code}')"
           echo "bad team: $(curl -sS "$URL/api/sports/schedule?league=soccer:all&team=x" -w ' %{http_code}')"

@@ -1406,13 +1406,14 @@
     }
 
     // Scoring summary (football) or goals and cards (soccer)
-    const plays = (d.scoringPlays || []);
+    // Hockey summaries have no scoringPlays list: the goals are the scoring plays in the full play-by-play.
+    const plays = d.scoringPlays || (hockey ? (d.plays || []).filter((p) => p.scoringPlay) : []);
     if (plays.length) {
       const hockeyPer = (n) => (n <= 3 ? `P${n || ''}` : n === 4 ? 'OT' : nhlShootout ? 'SO' : `${n - 3}OT`);
       const per = league === 'mlb' ? (p) => `${p.period?.type === 'Top' ? 'Top' : 'Bot'} ${p.period?.number || ''}`
         : hockey ? (p) => `${hockeyPer(p.period?.number)} ${p.clock?.displayValue || ''}` : (p) => `${p.period?.number > 4 ? 'OT' : `Q${p.period?.number || ''}`} ${p.clock?.displayValue || ''}`;
       html += `<h3 class="sc label">Scoring</h3><ol class="bx-plays">${plays.map((p) => `<li>
-        <div class="bp-when"><span class="tm"${hex((p.team && sides.find((x) => T(x).id === p.team.id)?.team?.color) || '')}>${esc(p.team?.abbreviation || '')}</span> ${esc(per(p))} · ${esc(p.type?.text || '')}</div>
+        <div class="bp-when"><span class="tm"${hex((p.team && sides.find((x) => T(x).id === p.team.id)?.team?.color) || '')}>${esc(p.team?.abbreviation || abbr(sides.find((x) => T(x).id === p.team?.id) || {}))}</span> ${esc(per(p))} · ${esc([p.type?.text, p.strength && !/even/i.test(p.strength.text || '') ? p.strength.text : ''].filter(Boolean).join(' · '))}</div>
         <div class="bp-text">${esc(p.text || '')}</div><div class="bp-score">${esc(abbr(away))} ${esc(p.awayScore ?? '')} – ${esc(abbr(home))} ${esc(p.homeScore ?? '')}</div></li>`).join('')}</ol>`;
     }
     if (soccer) {
@@ -1477,18 +1478,25 @@
           for (const g of tp.statistics || []) {
             const ath = g.athletes || [];
             if (!ath.length) continue;
-            const labels = g.labels || [];
+            let labels = g.labels || [];
+            let pickCols = null;
+            if (hockey) {
+              const want = /goal/.test(g.name || '') ? ['SA', 'GA', 'SV', 'SV%', 'TOI'] : ['G', 'A', '+/-', 'SOG', 'HT', 'PIM', 'TOI'];
+              pickCols = want.map((w) => labels.indexOf(w)).filter((i) => i >= 0);
+              labels = pickCols.map((i) => labels[i]);
+            }
+            const cols = (row) => (pickCols ? pickCols.map((i) => (row || [])[i] ?? '') : row || []);
             const parts = league === 'nba' || league === 'ncaab'
               ? [['Starters', ath.filter((a) => a.starter)], ['Bench', ath.filter((a) => !a.starter)]]
               : [[GROUP_NAMES[g.name || g.type] || g.text || g.name || g.type || 'Players', ath]];
             parts.forEach(([title, list], pi) => {
               if (!list.length) return;
-              const tot = pi === parts.length - 1 && (g.totals || []).some((v) => v !== '') ? `<tr class="tot"><td>Team</td>${(g.totals || []).map((v) => `<td>${esc(v)}</td>`).join('')}</tr>` : '';
+              const tot = pi === parts.length - 1 && cols(g.totals).some((v) => v !== '') ? `<tr class="tot"><td>Team</td>${cols(g.totals).map((v) => `<td>${esc(v)}</td>`).join('')}</tr>` : '';
               inner += `<div class="bx-scroll"><table class="bx-t bx-players"><thead><tr><th>${esc(title)}</th>${labels.map((l) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>
                 ${list.map((a) => {
                   const nm = `${esc(a.athlete?.shortName || a.athlete?.displayName || '')}${a.position?.abbreviation && league === 'mlb' ? ` <i class="pos">${esc(a.position.abbreviation)}</i>` : ''}`;
                   if (a.didNotPlay || !(a.stats || []).length) return `<tr class="dnp"><td>${nm}</td><td colspan="${labels.length}">${esc(a.reason || 'Did not play')}</td></tr>`;
-                  return `<tr><td>${nm}</td>${a.stats.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`;
+                  return `<tr><td>${nm}</td>${cols(a.stats).map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`;
                 }).join('')}${tot}</tbody></table></div>`;
             });
           }

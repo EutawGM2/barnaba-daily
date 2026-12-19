@@ -340,8 +340,11 @@ def fear_greed() -> dict | None:
 # ---------------------------------------------------------------- calendar
 def fomc_dates() -> list[dict]:
     """Meeting dates from the Fed's FOMC calendar page. A '*' means new economic projections and the dot plot."""
-    t = get(FED_URL).text
-    t = re.sub(r"<script.*?</script>|<style.*?</style>", " ", t, flags=re.S)
+    raw = get(FED_URL).text
+    if DRY:
+        i = raw.find("2027 FOMC Meetings")
+        print("  FOMC page sample:", re.sub(r"\s+", " ", raw[i:i + 1500]))
+    t = re.sub(r"<script.*?</script>|<style.*?</style>", " ", raw, flags=re.S)
     t = html.unescape(re.sub(r"<[^>]+>", " ", t))
     t = re.sub(r"\s+", " ", t)
     out = []

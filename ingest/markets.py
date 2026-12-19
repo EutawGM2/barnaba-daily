@@ -159,7 +159,7 @@ def series(res: dict) -> list[tuple[int, float]]:
     out = []
     for i, t in enumerate(ts):
         c = closes[i] if i < len(closes) else None
-        if c is not None:
+        if c is not None and c > 0:
             out.append((t, c, adj[i] if adj and i < len(adj) and adj[i] is not None else c))
     return out
 
@@ -189,7 +189,7 @@ def thin(pts, n=130):
     return keep
 
 
-def quote_block(sym: str, name: str | None = None) -> dict:
+def quote_block(sym: str, name: str | None = None, points: bool = False) -> dict:
     """A year of daily prices plus the headline numbers, for one ticker."""
     res = chart(sym, "1y", "1d", divs=True)
     m = res["meta"]
@@ -202,13 +202,18 @@ def quote_block(sym: str, name: str | None = None) -> dict:
         prev = (pts[-2][1] if len(pts) > 1 else None) if same_day else pts[-1][1]
     today = datetime.now(NY).date()
     small = thin(pts)
+    closes = [p[1] for p in pts]
+    since = {"m1": ret_since(pts, price, 30), "m3": ret_since(pts, price, 91),
+             "ytd": ret_since(pts, price, since=date(today.year, 1, 1) - timedelta(days=1)), "y1": ret_since(pts, price, 365)}
+    if points and price:
+        # For a rate (the 10-year yield), the change in points means more than a percent of a percent.
+        since = {k: (None if v is None else r2(price - price / (1 + v / 100))) for k, v in since.items()}
     return {
         "symbol": sym, "name": name or m.get("longName") or m.get("shortName") or sym,
         "price": r2(price), "prev": r2(prev), "pct": r2((price / prev - 1) * 100) if price and prev else None,
         "at": m.get("regularMarketTime"), "currency": m.get("currency"),
-        "hi52": r2(m.get("fiftyTwoWeekHigh")), "lo52": r2(m.get("fiftyTwoWeekLow")),
-        "ret": {"m1": ret_since(pts, price, 30), "m3": ret_since(pts, price, 91),
-                "ytd": ret_since(pts, price, since=date(today.year, 1, 1) - timedelta(days=1)), "y1": ret_since(pts, price, 365)},
+        "hi52": r2(max(closes + [price or 0])) if closes else None, "lo52": r2(min(closes + ([price] if price else []))) if closes else None,
+        "ret": since, "points": points,
         "chart": {"t0": small[0][0] if small else None, "t": [p[0] for p in small], "c": [r2(p[1]) for p in small]},
         "_divs": (res.get("events") or {}).get("dividends") or {},
     }
@@ -263,7 +268,7 @@ def board(w: dict) -> list[dict]:
     out = []
     for r in rows:
         try:
-            q = quote_block(r["symbol"], r["name"])
+            q = quote_block(r["symbol"], r["name"], points=r.get("unit") == "%")
             q.pop("_divs", None)
             # Just the last 3 months for the board's small charts.
             c = q["chart"]
@@ -345,7 +350,7 @@ def fomc_dates() -> list[dict]:
     for i in range(1, len(parts) - 1, 2):
         year = int(parts[i])
         seg = parts[i + 1][:6000]
-        for m in re.finditer(rf"\b({mon})(?:/({mon}))?\.? (\d{{1,2}})(?:-(\d{{1,2}}))?(\*)?(?! \d{{4}})", seg):
+        for m in re.finditer(rf"\b({mon})(?:/({mon}))?\.? (\d{{1,2}})(?:[-–](\d{{1,2}}))?(\*)?(?! \d{{4}})", seg):
             m1, m2, d1, d2, star = m.groups()
             month = m2 or m1
             mi = next((k for k, n in enumerate(MONTHS) if n.startswith(month[:3])), None)
@@ -391,7 +396,7 @@ def calendar() -> dict:
     start = today - timedelta(days=today.weekday())  # this Monday
     if today.weekday() >= 5:  # on the weekend, start with next week
         start += timedelta(days=7)
-    end = start + timedelta(days=34)
+    end = start + timedelta(days=48)
     ev: list[dict] = []
 
     def add(d: date, kind: str, detail: str = "", **extra):
@@ -459,13 +464,14 @@ def earnings(old: dict | None) -> dict | None:
         print("  No FINNHUB_API_KEY: skipping earnings")
         return None
     today = datetime.now(NY).date()
-    monday = today - timedelta(days=today.weekday())
-    frm, to = monday - timedelta(days=7), monday + timedelta(days=20)
+    # Same weeks as the app: this week (next week from Saturday on), the one before and the one after.
+    monday = today - timedelta(days=today.weekday()) + timedelta(days=7 if today.weekday() >= 5 else 0)
+    frm, to = monday - timedelta(days=7), monday + timedelta(days=13)
     j = get(f"{FINNHUB}/calendar/earnings", params={"from": frm.isoformat(), "to": to.isoformat(), "token": key}).json()
     rows = [r for r in j.get("earningsCalendar") or [] if r.get("symbol") and "." not in r["symbol"].replace("BF.B", "")]
     flag = lambda s: "industry" if s in INDUSTRY else "retail" if s in RETAIL else "funds" if s in FUND_TOP else None  # noqa: E731
     # The biggest reports by expected sales, plus every flagged company.
-    big = sorted((r for r in rows if r.get("revenueEstimate")), key=lambda r: -r["revenueEstimate"])[:70]
+    big = sorted((r for r in rows if (r.get("revenueEstimate") or 0) >= 5e8), key=lambda r: -r["revenueEstimate"])[:80]
     pick = {r["symbol"]: r for r in big}
     for r in rows:
         if flag(r["symbol"]):
@@ -473,7 +479,7 @@ def earnings(old: dict | None) -> dict | None:
     names = dict(((old or {}).get("names") or {}))
     caps = dict(((old or {}).get("caps") or {}))
     asked = 0
-    for s in pick:
+    for s in sorted(pick, key=lambda s: (not flag(s), -(pick[s].get("revenueEstimate") or 0))):
         if s in names or asked >= 55:
             continue
         try:
@@ -488,7 +494,7 @@ def earnings(old: dict | None) -> dict | None:
     for s, r in pick.items():
         cap = caps.get(s) or 0  # millions of dollars
         f = flag(s)
-        if not f and cap and cap < 15000:  # under $15 billion: skip unless flagged
+        if not f and (not cap or cap < 15000):  # under $15 billion (or unknown): skip unless flagged
             continue
         eps, est = r.get("epsActual"), r.get("epsEstimate")
         result = None
@@ -542,6 +548,8 @@ def main() -> None:
         print(f"Earnings failed: {ex}")
         result["earnings"] = None
     if DRY:
+        with open("markets-dry-run.json", "w") as fh:  # the test workflow keeps this file for a look at the pages
+            json.dump(result, fh)
         short = json.loads(json.dumps(result))
         for h in short.get("holdings") or []:
             h["chart"] = f"{len(h['chart']['c'])} points"

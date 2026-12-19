@@ -3,7 +3,8 @@
 //   :00, :15, :30, :45  NFL scores and lines (and line-move alerts)
 //   :05, :20, :35, :50  your other teams (MLB, soccer) and MLB lines
 //   :10, :25, :40, :55  index levels, futures and your holdings (and the weather at :10 and :40)
-// It also starts the GitHub jobs (news every 30 minutes, the briefing at 5:30 AM, openings at 3:40 AM) on time.
+// It also starts the GitHub jobs (news every 30 minutes, the briefing at 5:30 AM, openings at 3:40 AM, markets at
+// 6:25 AM and 4:40 PM) on time.
 import { pushAll } from './push.js';
 import { getWeather } from './weather.js';
 
@@ -21,6 +22,8 @@ const INDEXES = {
   'CAC 40': '^FCHI', 'Euro Stoxx 50': '^STOXX50E', 'TSX': '^GSPTSE', 'Shanghai Composite': '000001.SS', 'VIX': '^VIX',
 };
 const FUTURES = [['S&P fut.', 'ES=F'], ['Dow fut.', 'YM=F'], ['Nasdaq fut.', 'NQ=F']];
+// The rest of the Markets → Index Board (not shown in the strip): rates, oil, gold, the dollar, the VIX and bitcoin.
+const EXTRAS = [['10-Yr Treasury', '^TNX'], ['VIX', '^VIX'], ['Crude Oil', 'CL=F'], ['Gold', 'GC=F'], ['US Dollar', 'DX-Y.NYB'], ['Bitcoin', 'BTC-USD']];
 export const ALERT_DEFAULTS = { spread: 1.5, total: 2, keys: true, nfl: 'all', mlb: true };
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -166,10 +169,14 @@ async function markets(env, w) {
   const all = [...idx, ...FUTURES, ...holds];
   const errors = [];
   const quotes = {};
-  try {
-    const symbols = all.map(([, s]) => s).join(',');
-    // 15-minute prices over the latest session, for the little chart line under each quote.
-    const j = await getJson(`https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encodeURIComponent(symbols)}&range=1d&interval=15m`);
+  // 15-minute prices over the latest session, for the little chart line under each quote. The board's extras
+  // go in a second call, so the strip's call stays inside Yahoo's 20-symbol limit.
+  const extras = EXTRAS.filter(([, s]) => !all.some(([, t]) => t === s));
+  const calls = [all, extras].filter((l) => l.length).map((l) => getJson(
+    `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encodeURIComponent(l.map(([, s]) => s).join(','))}&range=1d&interval=15m`));
+  for (const got of await Promise.allSettled(calls)) {
+    if (got.status === 'rejected') { errors.push(`yahoo: ${got.reason && got.reason.message}`); continue; }
+    const j = got.value;
     for (const r of j.spark?.result || []) {
       const resp = r.response?.[0];
       const m = resp?.meta;
@@ -181,8 +188,6 @@ async function markets(env, w) {
         quotes[r.symbol] = { price: m.regularMarketPrice, prev, at: m.regularMarketTime, spark };
       }
     }
-  } catch (err) {
-    errors.push(`yahoo: ${err.message}`);
   }
   // Holdings fall back to Finnhub if Yahoo didn't answer.
   if (env.FINNHUB_API_KEY) {
@@ -205,6 +210,7 @@ async function markets(env, w) {
     indexes: idx.map((x) => row(x, 'index')).filter(Boolean),
     futures: FUTURES.map((x) => row(x, 'future')).filter(Boolean),
     holdings: holds.map((x) => row(x, 'holding')).filter(Boolean),
+    extras: EXTRAS.map((x) => row(x, 'extra')).filter(Boolean),
     errors,
   };
 }
@@ -400,6 +406,7 @@ async function dispatchJobs(env, d) {
   if (ny.hour === 3 && ny.minute === 40) files.push('openings.yml');
   if ((ny.hour === 4 || ny.hour === 12) && ny.minute === 20) files.push('trends.yml');
   if ((ny.hour === 6 || ny.hour === 17) && ny.minute === 10) files.push('film.yml');
+  if ((ny.hour === 6 && ny.minute === 25) || (ny.hour === 16 && ny.minute === 40)) files.push('markets.yml');
   for (const f of files) {
     const res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${f}/dispatches`, {
       method: 'POST',

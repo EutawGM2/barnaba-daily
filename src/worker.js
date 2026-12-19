@@ -6,6 +6,7 @@ import { makeReader } from './reader.js';
 import { handleEmail } from './newsletters.js';
 import { getPlace, nameForPoint, searchPlaces, setPlace } from './weather.js';
 import { sportsProxy } from './sports.js';
+import { marketsProxy } from './markets.js';
 import {
   COVERAGE, FACTORS, coverageBoost, coverageLabel, coverageOf, getCalendar, getNewsWeights, getWeights, opportunities, setCalendar,
   setNewsWeights, setWeights, tradeDesk,
@@ -120,6 +121,13 @@ async function route(request, env, url, ctx) {
     const body = await env.CACHE.get('film');
     return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=600' } });
   }
+  // Markets → My Holdings, Index Board, This Week and Earnings, built twice a day by the markets job
+  // (ingest/markets.py). Passed through as stored. The ticker lookup's chart and search go to src/markets.js.
+  if (path === '/api/markets' && method === 'GET') {
+    const body = await env.CACHE.get('markets');
+    return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=600' } });
+  }
+  if (path.startsWith('/api/markets/') && method === 'GET') return (await marketsProxy(url)) || json({ error: 'not_found' }, 404);
   // Scores tab: ESPN scoreboards and box scores, passed through (see src/sports.js).
   if (path.startsWith('/api/sports/') && method === 'GET') return (await sportsProxy(url)) || json({ error: 'not_found' }, 404);
 

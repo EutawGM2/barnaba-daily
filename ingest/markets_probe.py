@@ -25,8 +25,6 @@ show("Finnhub earnings", f"https://finnhub.io/api/v1/calendar/earnings?from=2026
 show("Finnhub economic", f"https://finnhub.io/api/v1/calendar/economic?from=2026-12-14&to=2027-01-31&token={FH}", None, 400, False)
 show("Finnhub profile2", f"https://finnhub.io/api/v1/stock/profile2?symbol=STZ&token={FH}", None, 600, False)
 show("Fed FOMC calendar", "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm", r"2027 FOMC Meetings", 2000)
-show("BLS schedule ics", "https://www.bls.gov/schedule/news_release/bls.ics", None, 1500, False)
-show("BLS schedule 2027", "https://www.bls.gov/schedule/2027/home.htm", None, 1000)
 show("BEA schedule", "https://www.bea.gov/news/schedule", r"(?i)january", 2000)
 show("BEA ics", "https://www.bea.gov/news/schedule/ics/online-calendar-subscription.ics", None, 1200, False)
 show("Census econ ind", "https://www.census.gov/economic-indicators/calendar-listview.html", r"(?i)retail", 1500)

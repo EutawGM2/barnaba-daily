@@ -6,9 +6,10 @@ See `CLAUDE.md` for the full brief.
 - `public/` — the app (HTML, CSS, JS, service worker, icons)
 - `src/worker.js` — the Cloudflare Worker: serves the app and a small JSON API, and ranks stories from your taps
 - `src/live.js` — the Worker's cron (every 5 min): live scores, lines, prices, line-move alerts, and starting the GitHub jobs on time
+- `src/markets.js` — the Markets ticker lookup (Yahoo chart and search, passed through)
 - `src/push.js` — web push (VAPID + aes128gcm) with WebCrypto
 - `migrations/` — D1 database tables
-- `ingest/` — the robots (Python): news + topic tags (`ingest.py`, `tags.py`), the 6 AM briefing (`briefing.py`), license notices (`openings.py`)
+- `ingest/` — the robots (Python): news + topic tags (`ingest.py`, `tags.py`), the 6 AM briefing (`briefing.py`), license notices (`openings.py`), the Markets pages: holdings, index board, calendar and earnings (`markets.py`)
 - `.github/workflows/` — `deploy` (on push to main), `ingest`, `briefing`, `openings` (started by the Worker; GitHub schedules are backups),
   `feed-check` and `live-check` (tests on work branches)
 

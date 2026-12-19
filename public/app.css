@@ -787,3 +787,74 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 /* Settings → Text size: two by two, so the larger words still fit */
 .seg.seg-text { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; max-width: 360px; border: 0; }
 .seg.seg-text button { border: 1px solid var(--hair); border-radius: 999px; min-height: 44px; }
+
+/* ---------- Film: Film Desk beats, Box Office, Release Calendar, Awards (film.js) ---------- */
+.film-beat .tdash-more { margin-top: 6px; }
+.trailer-row, .fc-row { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 8px 0 6px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.trailer-row::-webkit-scrollbar, .fc-row::-webkit-scrollbar { display: none; }
+.film-trailer { flex: 0 0 72%; max-width: 300px; scroll-snap-align: start; border-bottom: 0; padding-top: 0; }
+.film-trailer .play { position: relative; display: block; aspect-ratio: 16 / 9; margin-bottom: 6px; background: var(--ink); overflow: hidden; border-radius: 2px; }
+.film-trailer .play img { width: 100%; height: 100%; object-fit: cover; opacity: .82; }
+.film-trailer .play span { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--desk, var(--accent)); color: #fff; font-size: 20px; padding-left: 3px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.film-trailer h3 { font-size: calc(15px * var(--fs)); }
+
+.section.bo .bo-head { margin: 4px 0 2px; font: 700 calc(26px * var(--fs))/1.15 var(--display); }
+.bo-dates { margin: 0; font-size: calc(13px * var(--fs)); color: var(--muted); }
+.bo-line { margin: 10px 0 4px; font-size: calc(17px * var(--fs)); line-height: 1.45; font-style: italic; }
+.bo-list { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--ink); }
+.bo-row { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.bo-rank { font: 700 calc(22px * var(--fs))/1 var(--display); color: var(--desk, var(--accent)); text-align: right; }
+.bo-title { font: 700 calc(17px * var(--fs))/1.25 var(--display); color: inherit; text-decoration: none; }
+.bo-bar { height: 4px; margin: 5px 0 4px; background: var(--slot); border-radius: 2px; overflow: hidden; }
+.bo-bar i { display: block; height: 100%; background: var(--desk, var(--accent)); }
+.bo-meta { font-size: calc(12px * var(--fs)); color: var(--muted); }
+.bo-num { text-align: right; white-space: nowrap; }
+.bo-num b { display: block; font-size: calc(16px * var(--fs)); font-variant-numeric: tabular-nums; }
+.bo-num small { font-size: calc(12px * var(--fs)); color: var(--muted); }
+.bo-num small.down { color: var(--down); } .bo-num small.up { color: var(--up); }
+.bo-src, .tmdb-note { font-size: calc(12px * var(--fs)); color: var(--muted); margin: 8px 0 0; }
+
+.fc { display: grid; grid-template-columns: 86px 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hair); }
+.fc-row .fc { flex: 0 0 82%; max-width: 340px; scroll-snap-align: start; border: 1px solid var(--hair); padding: 10px; border-radius: 2px; }
+.fc-poster { position: relative; display: block; aspect-ratio: 2 / 3; background: var(--slot); overflow: hidden; border-radius: 2px; text-decoration: none; color: var(--muted); }
+.fc-poster img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; }
+.fc-poster span { position: absolute; inset: 6px; font: 700 calc(11px * var(--fs))/1.2 var(--display); display: flex; align-items: center; text-align: center; }
+.fc h3 { margin: 0; font: 700 calc(17px * var(--fs))/1.25 var(--display); }
+.fc h3 a { color: inherit; text-decoration: none; }
+.fc-date { margin-top: 2px; font-size: calc(13px * var(--fs)); font-weight: 600; color: var(--desk, var(--accent)); }
+.fc p { margin: 4px 0 0; font-size: calc(14px * var(--fs)); line-height: 1.4; color: var(--muted); }
+.fc-actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.fc-actions .btn, .fs-btns .btn { min-height: 36px; padding: 0 12px; font-size: calc(13px * var(--fs)); border-radius: 999px; text-decoration: none; color: inherit; display: inline-flex; align-items: center; }
+.fc-actions .btn.on { background: var(--desk, var(--accent)); border-color: var(--desk, var(--accent)); color: var(--paper); }
+.fc-month { margin: 16px 0 0; font: 700 calc(13px * var(--fs))/1 var(--body, inherit); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.film-svc { flex-wrap: wrap; border: 0; }
+.film-svc button { min-height: 36px; border: 1px solid var(--hair); border-radius: 999px; padding: 0 12px; }
+.film-svc button[aria-pressed="true"] { background: var(--desk, var(--ink)); border-color: var(--desk, var(--ink)); }
+
+.film-stars { border: 1px solid var(--desk, var(--accent)); padding: 4px 12px 8px; margin-top: 14px; }
+.fs-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--hair); }
+.fs-row:last-child { border-bottom: 0; }
+.fs-when { font-size: calc(13px * var(--fs)); color: var(--muted); margin-top: 2px; }
+.fs-row.moved .fs-when { color: var(--ink); }
+.fs-btns { display: flex; gap: 6px; flex: none; }
+
+.aw-next { text-align: center; padding: 14px 0; }
+.aw-next h2 { margin: 4px 0; font: 700 calc(28px * var(--fs))/1.15 var(--display); }
+.aw-when { margin: 0; font-weight: 600; color: var(--desk, var(--accent)); }
+.aw-oscars { margin: 6px 0 0; font-size: calc(14px * var(--fs)); color: var(--muted); font-style: italic; }
+.aw-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+@media (max-width: 460px) { .aw-grid { grid-template-columns: 1fr; } }
+.aw-cat { padding: 10px 0; border-bottom: 1px solid var(--hair); }
+.aw-cat .sc { color: var(--desk, var(--accent)); font-weight: 700; }
+.aw-cat ol { margin: 6px 0 0; padding-left: 20px; }
+.aw-cat li { margin: 4px 0; }
+.aw-cat li b { font-family: var(--display); }
+.aw-cat li span { display: block; font-size: calc(13px * var(--fs)); color: var(--muted); }
+.aw-src { font-size: calc(12px * var(--fs)); }
+.aw-cal { list-style: none; margin: 4px 0 0; padding: 0; }
+.aw-cal li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--hair); }
+.aw-cal .aw-d { font-weight: 600; font-variant-numeric: tabular-nums; }
+.aw-cal li.past { color: var(--muted); }
+.aw-cal li.next { font-weight: 700; color: var(--desk, var(--accent)); }
+.fc-actions .btn, .fs-btns .btn { margin-top: 0; }

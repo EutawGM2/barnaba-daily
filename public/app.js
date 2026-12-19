@@ -514,10 +514,58 @@
     else navigator.clipboard.writeText(text).then(() => toast('Copied. Paste it into an email or text.')).catch(() => toast('Couldn’t copy.'));
   }
 
+  // ---------- Film Desk ----------
+  // Film's sub-pages: the Desk (here), and Box Office, Release Calendar and Awards (film.js).
+  const FILM_SUBS = [['desk', '#film', 'News'], ['boxoffice', '#film/boxoffice', 'Box Office'], ['calendar', '#film/calendar', 'Releases'],
+    ['awards', '#film/awards', 'Awards']];
+  const filmSub = (on) => `<nav class="subtabs" aria-label="Film">${FILM_SUBS.map(([k, h, n]) => `<a href="${h}"${on === k ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
+  // The news sorted into beats by the AI's topic tags. A story goes under the first beat that matches its tags.
+  const FILM_BEATS = [
+    ['Box Office', ['box office']],
+    ['Trailers', ['trailers']],
+    ['Casting & New Productions', ['casting', 'upcoming productions', 'directors']],
+    ['Release Date Changes', ['release dates']],
+    ['Awards Season', ['awards season']],
+    ['Festivals & Indie', ['festivals & indie']],
+    ['Studio Business', ['studio business', 'streaming business']],
+    ['Filmmakers & Behind the Scenes', ['filmmaker interviews', 'behind the scenes']],
+  ];
+  const trailerUrl = (s) => `https://www.youtube.com/results?search_query=${encodeURIComponent(`${s.title.replace(/\s*[|–—-]\s*[^|–—-]*$/, '')} official trailer`)}`;
+  function trailerHtml(s) {
+    remember(s);
+    return `<article class="item film-trailer" data-source="${esc(s.source || '')}">
+      <a class="play" href="${esc(trailerUrl(s))}" target="_blank" rel="noopener" data-open="${esc(s.id)}" aria-label="Watch on YouTube">
+        ${/^https:\/\//.test(s.image || '') ? `<img src="${esc(s.image)}" alt="" loading="lazy" onerror="this.remove()">` : ''}<span aria-hidden="true">▶</span></a>
+      <h3>${link(s, esc(s.title))}</h3>
+      <div class="meta">${byline(s)}${actions(s)}</div>
+    </article>`;
+  }
+  function filmBeatsHtml(list) {
+    const groups = FILM_BEATS.map(() => []);
+    const rest = [];
+    for (const s of list) {
+      const tags = (s.tags || '').split(',');
+      const i = FILM_BEATS.findIndex(([, t]) => t.some((x) => tags.includes(x)));
+      (i >= 0 ? groups[i] : rest).push(s);
+    }
+    let html = '';
+    FILM_BEATS.forEach(([title], i) => {
+      const g = groups[i];
+      if (!g.length) return;
+      const item = title === 'Trailers' ? trailerHtml : (s) => itemHtml(s, false);
+      const more = g.slice(4);
+      html += `<section class="section film-beat" aria-label="${esc(title)}"><h2 class="sc label">${esc(title)}</h2>
+        ${title === 'Trailers' ? `<div class="trailer-row" data-noswipe>${g.slice(0, 8).map(item).join('')}</div>` : g.slice(0, 4).map(item).join('')}
+        ${title !== 'Trailers' && more.length ? `<details class="tdash-more"><summary>${more.length} more</summary>${more.map(item).join('')}</details>` : ''}</section>`;
+    });
+    if (rest.length) html += `<section class="section" aria-label="More film news"><h2 class="sc label">More Film News</h2>${rest.slice(0, 12).map((s) => itemHtml(s, true)).join('')}</section>`;
+    return html;
+  }
+
   function renderTab(tab, d) {
     resetThumbs();
     const boxes = d.boxes || [];
-    const sub = tab === 'sports' ? sportsSub('news') : tab === 'trade' ? tradeSub('desk') + tradeDashHtml(d.desk) : '';
+    const sub = tab === 'sports' ? sportsSub('news') : tab === 'trade' ? tradeSub('desk') + tradeDashHtml(d.desk) : tab === 'film' ? filmSub('desk') : '';
     if (!d.lead && !(d.stories || []).length && !boxes.some((b) => b.stories.length)) return sub + quickLinks(tab) + emptyHtml();
     let html = sub + quickLinks(tab) + leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false)
       + (tab === 'local' ? eventsHtml(d.events, 'Coming Up Around Town') : '');
@@ -525,7 +573,8 @@
       const box = boxHtml(b, true);
       if (box) html += `<section class="section" aria-label="${esc(b.title)}">${box}</section>`;
     }
-    if ((d.stories || []).length) {
+    if (tab === 'film') html += filmBeatsHtml(d.stories || []);
+    else if ((d.stories || []).length) {
       html += `<section class="section" aria-label="More stories"><h2 class="sc label">More from ${esc(TAB_NAMES[tab])}</h2>
         ${d.stories.map((s) => itemHtml(s, true)).join('')}</section>`;
     }
@@ -1459,6 +1508,11 @@
     return Promise.resolve(window.BDSports.show(view, current.slice(7), force));
   }
   const isTradePage = (r) => /^trade\/(opps|calendar)$/.test(r || '');
+  const isFilmPage = (r) => /^film\/(boxoffice|calendar|awards)$/.test(r || '');
+  function showFilm(force) {
+    if (!window.BDFilm) { view.innerHTML = `${filmSub('')}<p class="muted">Loading…</p>`; return Promise.resolve(); }
+    return Promise.resolve(window.BDFilm.show(view, current.split('/')[1], force));
+  }
   function showWeather(force) {
     if (!window.BDWeather) { view.innerHTML = '<p class="muted">Loading…</p>'; return Promise.resolve(); }
     return window.BDWeather.show(view, current.split('/')[1] || 'overview', force);
@@ -1468,24 +1522,25 @@
     closeSheet();
     const name = decodeURIComponent((location.hash || '#front').slice(1));
     if (name === 'weather/sports') { location.replace('#sports/weather'); return; } // the page moved to the Sports Desk
-    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) || isSportsPage(name) || isWeather(name) || isTradePage(name) ? name : 'front';
+    const next = TABS.includes(name) || ['saved', 'settings', 'briefing'].includes(name) || /^read\/[\w-]{1,64}$/.test(name) || isScores(name) || isSportsPage(name) || isWeather(name) || isTradePage(name) || isFilmPage(name) ? name : 'front';
     const changed = next !== current;
     current = next;
     stopScoresTimer();
     if (changed && !isScores(next)) scoresPick = null;
-    const navTab = isSportsy(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : current;
+    const navTab = isSportsy(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : isFilmPage(current) ? 'film' : current;
     tabsNav.querySelectorAll('a').forEach((a) => {
       if (a.dataset.tab === navTab) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ inline: 'nearest', block: 'nearest' }); }
       else a.removeAttribute('aria-current');
     });
     if (changed && window.scrollY > 200) window.scrollTo(0, document.querySelector('.tabs').offsetTop);
-    if (!TABS.includes(current)) view.className = isSportsy(current) ? 'd-sports' : isWeather(current) ? 'd-weather' : isTradePage(current) ? 'd-trade' : '';
+    if (!TABS.includes(current)) view.className = isSportsy(current) ? 'd-sports' : isWeather(current) ? 'd-weather' : isTradePage(current) ? 'd-trade' : isFilmPage(current) ? 'd-film' : '';
     severeBanner();
     if (!isWeather(current) && window.BDWeather) window.BDWeather.leave(); // stop the radar loop
     if (current.startsWith('read/')) showReader(current.slice(5));
     else if (isWeather(current)) showWeather();
     else if (isSportsPage(current)) showSports();
     else if (isTradePage(current)) { if (window.BDTrade) window.BDTrade.show(view, current.split('/')[1]); }
+    else if (isFilmPage(current)) showFilm();
     else if (SCORES_RE.test(current)) showScores(current.split('/')[1]);
     else if (BOX_RE.test(current)) showBox(current);
     else if (current === 'briefing') showBriefing();
@@ -1581,10 +1636,11 @@
       else if (isWeather(current)) showWeather(true).then(done);
       else if (isSportsPage(current)) showSports(true).then(done);
       else if (isTradePage(current) && window.BDTrade) Promise.resolve(window.BDTrade.show(view, current.split('/')[1])).then(done);
+      else if (isFilmPage(current)) showFilm(true).then(done);
       else { route(); done(); }
     } else ptr.style.height = '0';
     pulling = false;
-    const here = isSportsy(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : current;
+    const here = isSportsy(current) ? 'sports' : isWeather(current) ? 'weather' : isTradePage(current) ? 'trade' : isFilmPage(current) ? 'film' : current;
     const order = ['front', 'weather', ...TABS.slice(1)]; // swipe order matches the tab bar
     // A deliberate swipe: long, mostly flat, and not a slow drag.
     if (tracking && Math.abs(dx) > 110 && Math.abs(dy) < 40 && Math.abs(dx) > Math.abs(dy) * 3 && Date.now() - st0 < 700 && order.includes(here)) {
@@ -1645,7 +1701,7 @@
     return all.slice(0, n).map((x) => itemHtml(x, false)).join('');
   }
 
-  window.BDApp = { esc, link, remember, actions, ago, post, toast, safeUrl, sportsSub, myTeams, teamNews, refreshTab: () => TABS.includes(current) && showFeed(current, { refresh: true }) };
+  window.BDApp = { esc, link, remember, actions, ago, post, toast, safeUrl, sportsSub, filmSub, itemHtml, resetThumbs, store, myTeams, teamNews, refreshTab: () => TABS.includes(current) && showFeed(current, { refresh: true }) };
 
   route();
   loadLive(); // for the severe weather banner on every tab

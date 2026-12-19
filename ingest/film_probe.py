@@ -1,21 +1,20 @@
 """Temporary probe: checks the Film data sources answer from GitHub Actions."""
-import re, requests
+import re, html, requests
 UA = {"User-Agent": "Mozilla/5.0 (BarnabaDaily personal news app)"}
-def show(name, url, pat=None, n=2500):
-    try:
-        r = requests.get(url, headers=UA, timeout=30)
-        print(f"\n===== {name}: {r.status_code} {len(r.text)} bytes")
-        t = r.text
-        if pat:
-            m = re.search(pat, t, re.S)
-            t = t[m.start():] if m else t
-        print(re.sub(r"\s+", " ", t[:n]))
-    except Exception as e:
-        print(f"\n===== {name}: ERROR {e}")
-show("BOM weekend list", "https://www.boxofficemojo.com/weekend/by-year/2026/", r"<table")
-show("BOM latest weekend", "https://www.boxofficemojo.com/weekend/2026W50/", r"<table", 4000)
-show("Numbers weekend", "https://www.the-numbers.com/weekend-box-office-chart", r"<table", 1500)
-show("AwardsWatch calendar", "https://awardswatch.com/2026-2027-film-awards-calendar/", r"(?i)january", 5000)
-show("TMDB no key", "https://api.themoviedb.org/3/movie/now_playing", None, 300)
-show("Wikipedia 99th", "https://en.wikipedia.org/w/api.php?action=parse&page=99th_Academy_Awards&prop=wikitext&format=json&section=0", None, 1500)
-show("GoldDerby odds", "https://www.goldderby.com/odds/combined-odds/oscars-2027-predictions-best-picture/", r"(?i)best picture", 1500)
+def get(u): return requests.get(u, headers=UA, timeout=30).text
+def text(h): return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " | ", h)))
+t = get("https://www.boxofficemojo.com/weekend/by-year/2026/")
+links = re.findall(r'href="(/weekend/2026W\d+/[^"]*)"', t)
+print("weekend links", links[:3])
+rows = re.findall(r"<tr>(.*?)</tr>", get("https://www.boxofficemojo.com" + links[0].split("?")[0]), re.S)
+print("BOM title", re.search(r"<h1[^>]*>(.*?)</h1>", get("https://www.boxofficemojo.com" + links[0].split("?")[0]), re.S).group(1)[:200])
+for r in rows[1:3]: print("ROW", r[:1500])
+for r in rows[1:12]: print("TXT", text(r))
+a = get("https://awardswatch.com/2026-2027-film-awards-calendar/")
+i = a.find("entry-content")
+body = text(a[i:i+200000])
+j = body.find("DECEMBER")
+print("AW", body[j:j+6000] if j >= 0 else body[:6000])
+g = get("https://www.goldderby.com/odds/combined-odds/oscars-2027-predictions-best-picture/")
+k = g.find("predictions-table") if "predictions-table" in g else g.lower().find("odds")
+print("GD", text(g[k:k+8000])[:3000])

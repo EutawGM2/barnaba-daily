@@ -399,6 +399,7 @@ async function dispatchJobs(env, d) {
   if (ny.hour === 5 && (ny.minute === 30 || ny.minute === 45)) files.push('briefing.yml');
   if (ny.hour === 3 && ny.minute === 40) files.push('openings.yml');
   if ((ny.hour === 4 || ny.hour === 12) && ny.minute === 20) files.push('trends.yml');
+  if ((ny.hour === 6 || ny.hour === 17) && ny.minute === 10) files.push('film.yml');
   for (const f of files) {
     const res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${f}/dispatches`, {
       method: 'POST',

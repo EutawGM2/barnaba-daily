@@ -76,7 +76,7 @@ def box_office() -> dict | None:
         table = re.search(r"<table[^>]*mojo-body-table.*?</table>", page, re.S)
         if not table:
             continue
-        heads = [h for h in re.findall(r"<th[^>]*title=\"([^\"]+)\"", table.group(0))]
+        heads = [(re.search(r'title="([^"]+)"', th) or [None, text(th)])[1] for th in re.findall(r"<th.*?</th>", table.group(0), re.S)]
         rows = []
         for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", table.group(0), re.S)[1:]:
             cells = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
@@ -193,7 +193,7 @@ MAJOR = re.compile(
     r"Producers Guild of America (Awards|Theatrical Feature Film nominations)|Writers Guild (of America )?(Awards|nominations)|"
     r"BAFTA (Film )?(Awards|nominations|longlists)|EE BAFTA|Independent Spirit Awards( nominations)?|Sundance Film Festival|"
     r"Berlin(ale| International Film Festival)|National Board of Review|AFI Awards|Gotham Awards|Annie Awards)", re.I)
-MINOR = re.compile(r"voting|luncheon|tea party|documentary feature|deadline|screening|submissions", re.I)
+MINOR = re.compile(r"voting|luncheon|tea party|party|documentary feature|deadline|screening|submissions|below the line|shortlists? (?!\()", re.I)
 # If the calendar page can't be read, these confirmed dates still show.
 FALLBACK = [
     ("2027-01-03", "Critics Choice Awards"), ("2027-01-10", "Golden Globe Awards"),
@@ -211,7 +211,7 @@ def awards_calendar() -> list[dict]:
             month, year, chunk = MONTHS.index(mm.group(1)) + 1, int(mm.group(2)), mm.group(3)
             for e in re.finditer(r"(\d{1,2})(?:st|nd|rd|th)(?:\s*[-–]\s*\d{1,2}(?:st|nd|rd|th))?\s*[–-]\s*(.+?)(?=\s\d{1,2}(?:st|nd|rd|th)\b|$)", chunk):
                 name = re.sub(r"\s*[–-]\s*(winners|nominations|shortlists)\s*$", "", e.group(2)).strip(" –-")
-                name = re.sub(r"\s*\([A-Za-z]+\)", "", name).strip()
+                name = re.sub(r"\s*\([A-Za-z\s]+\)", "", name).strip(" –-")
                 if not MAJOR.search(name) or MINOR.search(name) or len(name) > 90:
                     continue
                 try:
@@ -225,6 +225,10 @@ def awards_calendar() -> list[dict]:
             if k not in seen:
                 seen.add(k)
                 events.append(e)
+        # The big confirmed dates always show, even if the page words them differently.
+        have = {e["date"] for e in events}
+        events += [{"date": d, "name": n} for d, n in FALLBACK if d not in have]
+        events.sort(key=lambda x: x["date"])
         if len(events) >= 5:
             print(f"Awards: {len(events)} key dates from the Awards Watch calendar")
             return events
@@ -277,7 +281,8 @@ def ai_notes(box: dict | None) -> dict:
     except Exception as ex:  # noqa: BLE001
         print(f"AI notes failed ({ex}); the page shows the chart and dates without them")
         return {}
-    by_id = {s["id"]: s for s in awards}
+    by_id = {str(s["id"]): s for s in awards}
+    print(f"AI notes: {len(awards)} awards stories, {len(out.get('frontrunners') or [])} categories returned")
     fr = []
     for c in out.get("frontrunners") or []:
         if c.get("category") not in CATEGORIES:

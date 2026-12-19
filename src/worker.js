@@ -115,6 +115,11 @@ async function route(request, env, url, ctx) {
     const body = await env.CACHE.get(`trends:${lg}`);
     return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=600' } });
   }
+  // Film → Box Office, Release Calendar and Awards, built twice a day by the film job (ingest/film.py). Passed through as stored.
+  if (path === '/api/film' && method === 'GET') {
+    const body = await env.CACHE.get('film');
+    return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=600' } });
+  }
   // Scores tab: ESPN scoreboards and box scores, passed through (see src/sports.js).
   if (path.startsWith('/api/sports/') && method === 'GET') return (await sportsProxy(url)) || json({ error: 'not_found' }, 404);
 

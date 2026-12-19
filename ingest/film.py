@@ -278,7 +278,7 @@ def ai_notes(box: dict | None) -> dict:
         "shortlists) or being called a front-runner or contender. Include a category whenever at least one such pick "
         "appears. Every pick needs a story id from the list. Write money in short form, like $14.4 million.")
     try:
-        out, used = ai.generate_json(system, prompt, tries=2)
+        out, used = ai.generate_json(system, prompt, models=ai.GEMINI_MODELS + ["gemini-flash-lite-latest"], tries=2)
         print(f"AI notes by {used}")
     except Exception as ex:  # noqa: BLE001
         print(f"AI notes failed ({ex}); the page shows the chart and dates without them")

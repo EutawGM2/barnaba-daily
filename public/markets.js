@@ -13,7 +13,7 @@
   let data = null, loadedAt = 0;
   let range = '1y';         // Holdings chart range
   let openRow = null;       // Index Board row showing its year chart
-  let earnView = 'this';    // Earnings: this, next or last week
+  let earnView = null;      // Earnings: this, next or last week (first visit: this week, or last week's results if this week has none)
   let earnFilter = 'all';   // Earnings: all, industry, funds
   let look = null;          // Tools: the ticker being looked up { symbol, range, res }
 
@@ -93,7 +93,7 @@
     const pts = (vals || []).filter((v) => typeof v === 'number');
     if (pts.length < 3) return '<div class="mk-nochart muted">No chart yet</div>';
     const lo = Math.min(...pts, ...(base !== null ? [base] : [])), hi = Math.max(...pts, ...(base !== null ? [base] : []));
-    const span = hi - lo || 1, top = 12, bot = 16;
+    const span = hi - lo || 1, top = 14, bot = times ? 30 : 16;
     const x = (i) => ((i / (pts.length - 1)) * w).toFixed(1);
     const y = (v) => (top + (1 - (v - lo) / span) * (h - top - bot)).toFixed(1);
     const line = pts.map((v, i) => `${x(i)},${y(v)}`).join(' ');
@@ -299,7 +299,7 @@
       <p class="mk-cap muted">Trade nearly around the clock, so they show where stocks are leaning before the 9:30 AM open.</p>
       <div class="mk-fut">${mk.futures.map((q) => `<div><small>${esc(q.name)}</small><b>${esc(price(q.price))}</b>${pct(q.pct, 2)}</div>`).join('')}</div></section>` : '';
     return `${sub('board')}
-      <p class="mk-hint">Tap any line for its year chart and returns.</p>
+      <p class="mk-hint">Small charts show today when the market's open, otherwise the last 3 months. Tap any line for its year chart and returns.</p>
       ${group('us', 'US Indexes')}${fut}${group('intl', 'World Indexes')}${group('other', 'Rates, Commodities &amp; More')}
       ${ratesHtml(d.rates)}${fearGreedHtml(d.fear_greed)}
       <p class="bo-src">Prices from Yahoo Finance, refreshed every 15 minutes. Edit the index list in Settings → Watchlists.</p>
@@ -352,6 +352,7 @@
     }
     const mon = weekStart();
     const lastMon = addDays(mon, -7), nextMon = addDays(mon, 7);
+    if (!earnView) earnView = e.reports.some((r) => r.date >= mon && r.date <= addDays(mon, 6)) ? 'this' : 'last';
     const win = earnView === 'last' ? [lastMon, addDays(lastMon, 6)] : earnView === 'next' ? [nextMon, addDays(nextMon, 6)] : [mon, addDays(mon, 6)];
     const thisLabel = mon <= todayStr() ? 'This week' : 'Next week';
     const nextLabel = mon <= todayStr() ? 'Next week' : 'Week after';
@@ -491,8 +492,12 @@
       look = { ...look, loading: false, error: 'The lookup needs a connection. Try again in a moment.' };
     }
     paint();
+    // Bring the result into view, below the sticky tab bar.
     const el = document.getElementById('mk-lookup');
-    if (el && location.hash === '#markets/tools') el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const bar = document.querySelector('.tabs');
+    if (el && location.hash === '#markets/tools') {
+      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - (bar ? bar.offsetHeight : 0) - 8, behavior: 'smooth' });
+    }
   }
   async function search(q) {
     q = q.trim();
@@ -536,6 +541,9 @@
     view.innerHTML = page === 'holdings' ? holdingsHtml(d) : page === 'board' ? boardHtml(d) : page === 'week' ? weekHtml(d)
       : page === 'earnings' ? earningsHtml(d) : toolsHtml(d);
     window.scrollTo(0, y);
+    // Slide the sub-tab row so the current page's name isn't cut off at the edge.
+    const nav = view.querySelector('.subtabs'), cur = nav && nav.querySelector('[aria-current]');
+    if (cur) nav.scrollLeft = Math.max(0, cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2);
     // Keep the keyboard on the box being typed in.
     if (focus && (focus.mkCalc || focus.mkShares)) {
       const el = view.querySelector(focus.mkCalc ? `[data-mk-calc="${focus.mkCalc}"]` : `[data-mk-shares="${focus.mkShares}"]`);

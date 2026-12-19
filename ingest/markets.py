@@ -198,7 +198,10 @@ def quote_block(sym: str, name: str | None = None, points: bool = False) -> dict
     # chartPreviousClose is the close a year ago here, so take the day before's close from the series.
     prev = None
     if pts:
-        same_day = datetime.fromtimestamp(pts[-1][0], NY).date() == datetime.fromtimestamp(m.get("regularMarketTime", 0), NY).date()
+        # Compare dates in the exchange's own time zone (Tokyo's or bitcoin's day isn't New York's).
+        off = m.get("gmtoffset") or 0
+        local = lambda t: datetime.fromtimestamp(t + off, timezone.utc).date()  # noqa: E731
+        same_day = local(pts[-1][0]) == local(m.get("regularMarketTime", 0))
         prev = (pts[-2][1] if len(pts) > 1 else None) if same_day else pts[-1][1]
     today = datetime.now(NY).date()
     small = thin(pts)
@@ -244,11 +247,16 @@ def holding(sym: str) -> dict:
                       key=lambda x: x[0] or 0)
     except Exception:  # noqa: BLE001
         pass
-    year_ago = time.time() - 365 * 86400
-    ttm = sum(a for t, a in divs if t and t >= year_ago and a)
+    # A year's worth of payments: the last 4 for a quarterly payer (worked out from the gaps between payments),
+    # so a December payment a few days early doesn't count twice.
+    divs = [(t, a) for t, a in divs if t and a]
+    gaps = sorted(divs[i + 1][0] - divs[i][0] for i in range(len(divs) - 1))
+    per_year = max(1, min(12, round(365 * 86400 / gaps[len(gaps) // 2]))) if gaps else 1
+    recent = divs[-per_year:] if divs and divs[-1][0] >= time.time() - 400 * 86400 else []
+    ttm = sum(a for _, a in recent)
     q["dividends"] = {"recent": [{"date": datetime.fromtimestamp(t, NY).date().isoformat(), "amount": r2(a, 4)} for t, a in divs[-8:]],
                       "ttm": r2(ttm, 4), "yield": r2(ttm / q["price"] * 100) if q["price"] and ttm else None,
-                      "per_year": len([1 for t, _ in divs if t and t >= year_ago])}
+                      "per_year": per_year if recent else 0}
     return q
 
 
@@ -341,9 +349,24 @@ def fear_greed() -> dict | None:
 def fomc_dates() -> list[dict]:
     """Meeting dates from the Fed's FOMC calendar page. A '*' means new economic projections and the dot plot."""
     raw = get(FED_URL).text
-    if DRY:
-        i = raw.find("2027 FOMC Meetings")
-        print("  FOMC page sample:", re.sub(r"\s+", " ", raw[i:i + 1500]))
+    # The page's own layout first: a "2027 FOMC Meetings" heading, then month and date boxes ("January", "26-27*").
+    out = []
+    parts = re.split(r"(\d{4}) FOMC Meetings", raw)
+    for i in range(1, len(parts) - 1, 2):
+        year = int(parts[i])
+        for mo, dd in re.findall(r'fomc-meeting__month[^>]*>\s*(?:<strong>)?\s*([A-Za-z/]+)\s*(?:</strong>)?\s*</div>\s*'
+                                 r'<div[^>]*fomc-meeting__date[^>]*>\s*([^<]{1,30})<', parts[i + 1]):
+            m = re.match(r"(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?\s*(\*)?", dd.strip())
+            mi = next((k for k, n in enumerate(MONTHS) if n.startswith(mo.split("/")[-1][:3])), None)
+            if not m or mi is None or "unscheduled" in dd.lower() or "notation" in dd.lower():
+                continue
+            try:
+                out.append({"date": date(year, mi + 1, int(m.group(2) or m.group(1))).isoformat(), "projections": bool(m.group(3))})
+            except ValueError:
+                continue
+    if out:
+        return dedupe_meetings(out)
+    # If the layout changed, read the plain text instead.
     t = re.sub(r"<script.*?</script>|<style.*?</style>", " ", raw, flags=re.S)
     t = html.unescape(re.sub(r"<[^>]+>", " ", t))
     t = re.sub(r"\s+", " ", t)
@@ -368,11 +391,18 @@ def fomc_dates() -> list[dict]:
             if "notation vote" in seg[m.end():m.end() + 40].lower() or "unscheduled" in seg[m.end():m.end() + 40].lower():
                 continue
             out.append({"date": dt.isoformat(), "projections": bool(star)})
-    # De-duplicate and keep the meetings in order.
-    seen, uniq = set(), []
+    return dedupe_meetings(out)
+
+
+def dedupe_meetings(out: list[dict]) -> list[dict]:
+    # De-duplicate and keep the meetings in order. A meeting's two days can show up separately: keep the second
+    # (decision) day, and keep the projections mark if either had it.
+    uniq: list[dict] = []
     for e in sorted(out, key=lambda x: x["date"]):
-        if e["date"] not in seen:
-            seen.add(e["date"])
+        if uniq and (date.fromisoformat(e["date"]) - date.fromisoformat(uniq[-1]["date"])).days <= 1:
+            e = {"date": e["date"], "projections": e["projections"] or uniq[-1]["projections"]}
+            uniq[-1] = e
+        else:
             uniq.append(e)
     return uniq
 

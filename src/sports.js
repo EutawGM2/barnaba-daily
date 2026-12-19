@@ -8,6 +8,7 @@ export const LEAGUES = {
   nfl: 'football/nfl',
   mlb: 'baseball/mlb',
   nba: 'basketball/nba',
+  nhl: 'hockey/nhl',
   ncaaf: 'football/college-football',
   ncaab: 'basketball/mens-college-basketball',
 };

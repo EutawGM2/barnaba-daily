@@ -516,7 +516,7 @@
 
   // ---------- Film Desk ----------
   // Film's sub-pages: the Desk (here), and Box Office, Release Calendar and Awards (film.js).
-  const FILM_SUBS = [['desk', '#film', 'Film Desk'], ['boxoffice', '#film/boxoffice', 'Box Office'], ['calendar', '#film/calendar', 'Release Calendar'],
+  const FILM_SUBS = [['desk', '#film', 'News'], ['boxoffice', '#film/boxoffice', 'Box Office'], ['calendar', '#film/calendar', 'Releases'],
     ['awards', '#film/awards', 'Awards']];
   const filmSub = (on) => `<nav class="subtabs" aria-label="Film">${FILM_SUBS.map(([k, h, n]) => `<a href="${h}"${on === k ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
   // The news sorted into beats by the AI's topic tags. A story goes under the first beat that matches its tags.

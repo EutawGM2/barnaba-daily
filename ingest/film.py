@@ -273,8 +273,10 @@ def ai_notes(box: dict | None) -> dict:
         "stories only (empty string if no chart)\", \"frontrunners\": [{\"category\": one of "
         f"{json.dumps(CATEGORIES)}, \"picks\": [{{\"name\": \"film or person (with film)\", \"why\": \"under 15 words, "
         "from the stories\", \"story\": \"id of the story that supports it\"}}] (up to 3 picks, best placed first)}], "
-        "\"buzz\": \"one sentence on where the race stands this week, or empty\"}. Include a category only if the "
-        "stories actually discuss who leads it. Every pick needs a story id from the list.")
+        "\"buzz\": \"one sentence on where the race stands this week, or empty\"}. A pick counts if the stories show it "
+        "winning or being nominated for a precursor award (critics groups, Golden Globes, Critics Choice, guilds, Oscar "
+        "shortlists) or being called a front-runner or contender. Include a category whenever at least one such pick "
+        "appears. Every pick needs a story id from the list. Write money in short form, like $14.4 million.")
     try:
         out, used = ai.generate_json(system, prompt, tries=2)
         print(f"AI notes by {used}")

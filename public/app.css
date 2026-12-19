@@ -799,7 +799,7 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
   background: var(--desk, var(--accent)); color: #fff; font-size: 20px; padding-left: 3px; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
 .film-trailer h3 { font-size: calc(15px * var(--fs)); }
 
-.bo-head { margin: 4px 0 2px; font: 700 calc(26px * var(--fs))/1.15 var(--display); }
+.section.bo .bo-head { margin: 4px 0 2px; font: 700 calc(26px * var(--fs))/1.15 var(--display); }
 .bo-dates { margin: 0; font-size: calc(13px * var(--fs)); color: var(--muted); }
 .bo-line { margin: 10px 0 4px; font-size: calc(17px * var(--fs)); line-height: 1.45; font-style: italic; }
 .bo-list { list-style: none; margin: 10px 0 0; padding: 0; border-top: 1px solid var(--ink); }

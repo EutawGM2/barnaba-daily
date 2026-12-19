@@ -32,9 +32,6 @@ jobs:
       - run: pip install -r ingest/requirements.txt
       # On a test branch, only show what it finds; on main, save it.
       - run: python -u ingest/markets.py ${{ github.event_name == 'push' && '--dry-run' || '' }}
+      # On a test branch, print the whole result (packed) so the pages can be previewed with real data.
       - if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: markets-dry-run
-          path: markets-dry-run.json
-          retention-days: 3
+        run: echo "DRYRUN-BEGIN" && gzip -9c markets-dry-run.json | base64 -w0 && echo && echo "DRYRUN-END"

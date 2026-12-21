@@ -141,6 +141,25 @@ def meetings(now: datetime) -> tuple[list[dict], str]:
     return out, f"ok, {len(out)} upcoming" + ("" if out else _hint(soup))
 
 
+def _bill_blocks(soup: BeautifulSoup):
+    """Each bill's own block on the page: from the text that names it, climb to the largest container that names no
+    other bill (the page is built from paragraphs and columns, not a list)."""
+    main = soup.find("main") or soup
+    blocks, seen = [], set()
+    for node in main.find_all(string=BILL):
+        number = re.sub(r"\s+", "", BILL.search(node).group(2))
+        el = node.parent
+        while el.parent is not None and el.parent is not main:
+            names = {re.sub(r"\s+", "", m.group(2)) for m in BILL.finditer(el.parent.get_text(" "))}
+            if len(names) > 1:
+                break
+            el = el.parent
+        if id(el) not in seen:
+            seen.add(id(el))
+            blocks.append(el)
+    return blocks
+
+
 def bills(now: datetime) -> tuple[list[dict], str]:
     soup, status, page = None, "", LEGISLATION_URL
     for page in LEGISLATION_PAGES:
@@ -150,11 +169,9 @@ def bills(now: datetime) -> tuple[list[dict], str]:
     if not soup:
         return [], status
     out, seen = [], set()
-    for row in _rows(soup):
+    for row in _bill_blocks(soup):
         text = _clean(row.get_text(" "))
         m = BILL.search(text)
-        if not m:
-            continue
         number = m.group(1).title() + " " + re.sub(r"\s+", "", m.group(2))
         if number in seen:
             continue
@@ -169,14 +186,18 @@ def bills(now: datetime) -> tuple[list[dict], str]:
             d = _date(text[h.start():h.start() + 60])
             hearing = int(d.replace(hour=19, tzinfo=NY).timestamp()) if d else None
         st = STATUS.search(text)
-        about = STATUS.sub("", about).strip(" -–|,:")
+        about = STATUS.sub("", about)
+        about = re.sub(r"\(?\bPDF\b\)?|\bDownload\b|\b\d+(?:\.\d+)?\s*[KM]B\b", " ", BILL.sub(" ", about), flags=re.I)
+        about = _clean(about).strip(" -–|,:()")
         pdf = next((a for a in row.find_all("a", href=True) if a["href"].lower().endswith(".pdf")), None) or row.find("a", href=True)
         out.append({
             "id": _id("bill", number), "kind": "bill", "title": f"{number}: {about[:180]}" if about else number,
             "url": urljoin(page, pdf["href"]) if pdf else page, "at": hearing, "all_day": 0,
             "status": st.group(1).title() if st else None, "detail": None,
         })
-    return out, f"ok, {len(out)} bills from {page}" + ("" if out else _hint(soup))
+    sample = BILL.search(_clean(soup.get_text(" ")))
+    return out, f"ok, {len(out)} bills from {page}" + ("" if out else _hint(soup) + (
+        f" | first bill: {_clean(soup.get_text(' '))[sample.start():sample.start() + 500]}" if sample else ""))
 
 
 def collect() -> tuple[list[dict], list[str], list[str]]:

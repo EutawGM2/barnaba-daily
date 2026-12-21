@@ -2,7 +2,8 @@
 // Game Day: the next game for every NFL and MLB team on the watchlists (Ravens, Orioles), from ESPN's team schedule
 // and game preview (line, matchup predictor, injuries, leaders, standings), plus the stadium forecast.
 // Betting: this week's board for each league (open and current lines, the move, moneyline odds, power ratings) and
-// records against the spread and over/under for every team, worked out twice a day by ingest/trends.py.
+// records against the spread and over/under for every team, worked out twice a day by ingest/trends.py, and the
+// payout, parlay and odds-converter tools in betcalc.js.
 // Weather: the stadium and golf forecasts in wxsports.js (it began on the Weather tab).
 (() => {
   'use strict';
@@ -282,6 +283,7 @@
     const updated = T.updated ? `Records updated ${new Date(T.updated.replace(/Z$/, ':00Z')).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET.` : '';
     el.innerHTML = `<section class="wxd-card" aria-label="The board"><h2 class="sc label">The board · ${esc(LG_NAME[lg])}</h2>${boardHtml}</section>
       <section class="wxd-card" aria-label="League trends"><h2 class="sc label">League trends</h2>${T.trends ? leagueTrends(T, lg) : '<p class="muted">The records are worked out at about 4:20 AM and 12:20 PM. Check back after the next run.</p>'}</section>
+      ${window.BDBetCalc ? window.BDBetCalc.html() : ''}
       ${T.teams && Object.keys(T.teams).length ? `<section class="wxd-card" aria-label="Team trends"><h2 class="sc label">Team trends</h2><p class="muted">Tap a team for home and road, favorite and underdog splits and its last games. ATS = against the spread; cover = average points past the spread.</p><div id="sdt">${teamList(T, lg)}</div></section>` : ''}
       <p class="wxd-src">Lines: ${esc((games || []).find((g) => g.L && g.L.book)?.L.book || 'DraftKings')} via ESPN.${T.window ? ` Records: every finished game against its closing line, ${esc(T.window)}.` : ''} ${updated}
       ${T.pi ? `${PI_NAME[T.pi]}: ESPN’s power rating, points better than an average team on a neutral field; ${T.hfa} points added for home field.` : ''} For information, not betting advice.</p>`;

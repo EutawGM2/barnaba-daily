@@ -21,12 +21,14 @@ NY = ZoneInfo("America/New_York")
 UA = "Mozilla/5.0 (compatible; BarnabaDailyBot/1.0; personal news reader)"
 BASE = "https://www.aacounty.org"
 MEETINGS_URL = f"{BASE}/county-council/meetings/meeting-calendar"
-LEGISLATION_URL = f"{BASE}/county-council/legislation/current-legislation"
+LEGISLATION_URL = f"{BASE}/node/963"  # "Current Legislation"; the county moves its page addresses now and then
+LEGISLATION_PAGES = [LEGISLATION_URL, f"{BASE}/county-council/legislation", f"{BASE}/county-council/legislation/current-legislation"]
 SOURCE = "Anne Arundel County Council"
 DAYS_AHEAD = 45
 
 MONTHS = "Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?"
 DATE_WORDS = re.compile(rf"\b({MONTHS})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}})\b", re.I)
+DATE_SHORT = re.compile(rf"\b({MONTHS})\.?\s+(\d{{1,2}})\b(?!:)", re.I)  # "Dec 21" with no year
 DATE_NUM = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b")
 TIME = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\.?", re.I)
 BILL = re.compile(r"\b(Bill|Resolution)\s+(?:No\.?\s*)?(\d{1,3}\s*-\s*\d{2})\b", re.I)
@@ -42,7 +44,8 @@ def _clean(s: str | None) -> str:
     return re.sub(r"\s+", " ", s or "").strip()
 
 
-def _date(text: str) -> datetime | None:
+def _date(text: str, near: datetime | None = None) -> datetime | None:
+    """A date in the text. With near, a month and day with no year ("Dec 21") is taken as the one closest to near."""
     m = DATE_WORDS.search(text)
     if m:
         try:
@@ -54,6 +57,13 @@ def _date(text: str) -> datetime | None:
         y = int(m.group(3))
         try:
             return datetime(y + 2000 if y < 100 else y, int(m.group(1)), int(m.group(2)))
+        except ValueError:
+            pass
+    m = DATE_SHORT.search(text) if near else None
+    if m:
+        try:
+            options = [datetime.strptime(f"{m.group(1)[:3].title()} {m.group(2)} {y}", "%b %d %Y") for y in (near.year - 1, near.year, near.year + 1)]
+            return min(options, key=lambda d: abs(d - near.replace(tzinfo=None)))
         except ValueError:
             pass
     return None
@@ -106,7 +116,7 @@ def meetings(now: datetime) -> tuple[list[dict], str]:
     out, seen = [], set()
     for row in _rows(soup):
         text = _clean(row.get_text(" "))
-        day = _date(text)
+        day = _date(text, now)
         if not day or not MEETING_WORDS.search(text) or BILL.search(text):
             continue
         hm = _time(text)
@@ -116,6 +126,7 @@ def meetings(now: datetime) -> tuple[list[dict], str]:
         link = row.find("a", href=True)
         title = _clean((row.find(["h2", "h3", "h4"]) or link or row).get_text(" "))
         title = DATE_WORDS.sub("", TIME.sub("", title)).strip(" -–|,:") or "County Council meeting"
+        title = re.sub(rf"\s*[-–]\s*(?:{MONTHS})\.?\s+\d{{1,2}}$", "", title, flags=re.I)  # "Meeting - December 21"
         key = (title.lower(), int(at.timestamp()))
         if key in seen:
             continue
@@ -131,7 +142,11 @@ def meetings(now: datetime) -> tuple[list[dict], str]:
 
 
 def bills(now: datetime) -> tuple[list[dict], str]:
-    soup, status = _page(LEGISLATION_URL)
+    soup, status, page = None, "", LEGISLATION_URL
+    for page in LEGISLATION_PAGES:
+        soup, status = _page(page)
+        if soup and BILL.search(soup.get_text(" ")):
+            break
     if not soup:
         return [], status
     out, seen = [], set()
@@ -158,10 +173,10 @@ def bills(now: datetime) -> tuple[list[dict], str]:
         pdf = next((a for a in row.find_all("a", href=True) if a["href"].lower().endswith(".pdf")), None) or row.find("a", href=True)
         out.append({
             "id": _id("bill", number), "kind": "bill", "title": f"{number}: {about[:180]}" if about else number,
-            "url": urljoin(LEGISLATION_URL, pdf["href"]) if pdf else LEGISLATION_URL, "at": hearing, "all_day": 0,
+            "url": urljoin(page, pdf["href"]) if pdf else page, "at": hearing, "all_day": 0,
             "status": st.group(1).title() if st else None, "detail": None,
         })
-    return out, f"ok, {len(out)} bills" + ("" if out else _hint(soup))
+    return out, f"ok, {len(out)} bills from {page}" + ("" if out else _hint(soup))
 
 
 def collect() -> tuple[list[dict], list[str], list[str]]:

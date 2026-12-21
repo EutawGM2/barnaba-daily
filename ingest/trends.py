@@ -159,7 +159,8 @@ def finished_games(key: str, lg: dict, cache: dict, sb_now: dict, teams: dict) -
             done = day.date() < (now - timedelta(days=2)).date()
             pages.append((ds if done else None, f"{SITE}/{lg['site']}/scoreboard?dates={ds}{lg['extra']}"))
             day += timedelta(days=1)
-        label = f"last {lg['days']} days" if start > datetime.now(timezone.utc) - timedelta(days=lg["days"] - 1) else "season to date"
+        # The window starts at the season's start when that's later than the usual look-back, so it's the whole season.
+        label = "season to date" if start > datetime.now(timezone.utc) - timedelta(days=lg["days"] - 1) else f"last {lg['days']} days"
         if start.date() >= now.date():
             label = "season not started"
 

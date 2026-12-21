@@ -3,6 +3,7 @@
   Holdings:    your holdings (watchlist "holding") from Yahoo Finance's public chart data: a year of daily prices,
                returns over 1 month, year to date, 1, 5 and 10 years, and the dividends paid.
   Index Board: your US and international indexes plus rates, oil, gold, the dollar, the VIX and bitcoin (Yahoo),
+               a sector heatmap (the 11 S&P 500 sector funds, XLK to XLRE, over a day, week, month, YTD and year),
                Treasury yields from the US Treasury's daily yield curve, and CNN's Fear & Greed gauge.
   This Week:   Fed meetings (scraped from the Federal Reserve's FOMC calendar), the big government reports
                (from the official 2027 release schedule, plus BEA's live calendar), weekly jobless claims and
@@ -58,6 +59,23 @@ EXTRAS = [
     ("US Dollar", "DX-Y.NYB", "The dollar against six major currencies. A strong dollar makes imports (and VXUS's foreign stocks) cheaper.", ""),
     ("Bitcoin", "BTC-USD", "The biggest cryptocurrency, in dollars. Trades around the clock.", "$"),
 ]
+# The sector heatmap on the Index Board: the 11 S&P 500 sectors, each through its SPDR fund, plus SPY to compare.
+# (symbol, short name for the tile, what's in it)
+SECTORS = [
+    ("XLK", "Tech", "Technology: Nvidia, Apple, Microsoft, Broadcom, chips and software."),
+    ("XLC", "Communication", "Communication: Google, Meta, Netflix, phone and cable companies."),
+    ("XLY", "Consumer Disc.", "Things people want but can skip: Amazon, Tesla, Home Depot, McDonald's, restaurants and travel."),
+    ("XLP", "Staples", "Things people buy anyway: Walmart, Costco, Procter & Gamble, Coca-Cola, Pepsi, Constellation, Molson Coors."),
+    ("XLF", "Financials", "Banks, card companies and insurers: Berkshire, JPMorgan, Visa, Mastercard."),
+    ("XLV", "Health Care", "Drug makers, insurers and device makers: Eli Lilly, UnitedHealth, J&J."),
+    ("XLI", "Industrials", "Factories, railroads, airlines, defense: GE, Caterpillar, RTX, UPS."),
+    ("XLE", "Energy", "Oil and gas: Exxon, Chevron, ConocoPhillips. Moves with crude prices."),
+    ("XLB", "Materials", "Chemicals, metals, packaging (including cans and glass): Linde, Sherwin-Williams, Ball."),
+    ("XLU", "Utilities", "Power and water companies. Steady payers that act a bit like bonds."),
+    ("XLRE", "Real Estate", "Landlords of towers, warehouses, data centers and apartments. Sensitive to interest rates."),
+]
+SECTOR_BENCH = ("SPY", "S&P 500")
+
 # What each fund is, in plain words. Other tickers get Yahoo's name only.
 FUNDS = {
     "VOO": {"blurb": "The 500 biggest US companies (the S&P 500).", "expense": 0.03, "region": "us"},
@@ -288,6 +306,36 @@ def board(w: dict) -> list[dict]:
             out.append({**r, **q})
         except Exception as ex:  # noqa: BLE001
             print(f"  board {r['symbol']} failed: {ex}")
+        time.sleep(0.3)
+    return out
+
+
+def sectors() -> list[dict]:
+    """Each sector fund's return today, over the last week (5 trading days), month, year to date and year."""
+    out = []
+    for sym, short, what in [*SECTORS, (*SECTOR_BENCH, "")]:
+        try:
+            res = chart(sym, "1y", "1d")
+            m = res["meta"]
+            pts = series(res)
+            price = m.get("regularMarketPrice")
+            if not pts or not price:
+                continue
+            off = m.get("gmtoffset") or 0
+            local = lambda t: datetime.fromtimestamp(t + off, timezone.utc).date()  # noqa: E731
+            closes = [p[1] for p in pts]
+            # If the last daily bar is today's, the closes before it are the earlier sessions.
+            if local(pts[-1][0]) == local(m.get("regularMarketTime", 0)):
+                closes = closes[:-1]
+            back = lambda n: closes[-n] if len(closes) >= n else None  # noqa: E731
+            chg = lambda base: r2((price / base - 1) * 100) if base else None  # noqa: E731
+            today = datetime.now(NY).date()
+            out.append({"symbol": sym, "short": short, "what": what, "price": r2(price), "at": m.get("regularMarketTime"),
+                        "ret": {"d1": chg(back(1)), "w1": chg(back(5)), "m1": ret_since(pts, price, 30),
+                                "ytd": ret_since(pts, price, since=date(today.year, 1, 1) - timedelta(days=1)),
+                                "y1": ret_since(pts, price, 365)}})
+        except Exception as ex:  # noqa: BLE001
+            print(f"  sector {sym} failed: {ex}")
         time.sleep(0.3)
     return out
 
@@ -561,6 +609,11 @@ def main() -> None:
     except Exception as ex:  # noqa: BLE001
         print(f"Board failed: {ex}")
         result["board"] = None
+    try:
+        result["sectors"] = sectors() or None
+    except Exception as ex:  # noqa: BLE001
+        print(f"Sectors failed: {ex}")
+        result["sectors"] = None
     result["rates"] = treasury()
     result["fear_greed"] = fear_greed()
     try:
@@ -595,7 +648,7 @@ def main() -> None:
         print(json.dumps(short, indent=1)[:20000])
         return
     # If one part failed this time, keep the last good copy of it rather than blanking the page.
-    for k in ("holdings", "board", "rates", "fear_greed", "calendar", "earnings"):
+    for k in ("holdings", "board", "sectors", "rates", "fear_greed", "calendar", "earnings"):
         if result.get(k) is None and old.get(k):
             result[k] = old[k]
     kv.put("markets", result)

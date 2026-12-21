@@ -24,6 +24,9 @@ const INDEXES = {
 const FUTURES = [['S&P fut.', 'ES=F'], ['Dow fut.', 'YM=F'], ['Nasdaq fut.', 'NQ=F']];
 // The rest of the Markets → Index Board (not shown in the strip): rates, oil, gold, the dollar, the VIX and bitcoin.
 const EXTRAS = [['10-Yr Treasury', '^TNX'], ['VIX', '^VIX'], ['Crude Oil', 'CL=F'], ['Gold', 'GC=F'], ['US Dollar', 'DX-Y.NYB'], ['Bitcoin', 'BTC-USD']];
+// Markets → Index Board's sector heatmap: today's move for the 11 S&P 500 sector funds, plus SPY to compare.
+// (The week, month, YTD and year views come from the markets job, ingest/markets.py, which has the names too.)
+const SECTORS = ['XLK', 'XLC', 'XLY', 'XLP', 'XLF', 'XLV', 'XLI', 'XLE', 'XLB', 'XLU', 'XLRE', 'SPY'];
 export const ALERT_DEFAULTS = { spread: 1.5, total: 2, keys: true, nfl: 'all', mlb: true };
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -172,7 +175,8 @@ async function markets(env, w) {
   // 15-minute prices over the latest session, for the little chart line under each quote. The board's extras
   // go in a second call, so the strip's call stays inside Yahoo's 20-symbol limit.
   const extras = EXTRAS.filter(([, s]) => !all.some(([, t]) => t === s));
-  const calls = [all, extras].filter((l) => l.length).map((l) => getJson(
+  const sect = SECTORS.map((s) => [s, s]);
+  const calls = [all, extras, sect].filter((l) => l.length).map((l) => getJson(
     `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encodeURIComponent(l.map(([, s]) => s).join(','))}&range=1d&interval=15m`));
   for (const got of await Promise.allSettled(calls)) {
     if (got.status === 'rejected') { errors.push(`yahoo: ${got.reason && got.reason.message}`); continue; }
@@ -211,6 +215,8 @@ async function markets(env, w) {
     futures: FUTURES.map((x) => row(x, 'future')).filter(Boolean),
     holdings: holds.map((x) => row(x, 'holding')).filter(Boolean),
     extras: EXTRAS.map((x) => row(x, 'extra')).filter(Boolean),
+    // Just the day's move for the heatmap tiles (no little chart, to keep the saved copy small).
+    sectors: sect.map((x) => row(x, 'sector')).filter(Boolean).map(({ symbol, price, pct, at }) => ({ symbol, price, pct, at })),
     errors,
   };
 }

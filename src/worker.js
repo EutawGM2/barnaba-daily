@@ -116,6 +116,11 @@ async function route(request, env, url, ctx) {
     const body = await env.CACHE.get(`trends:${lg}`);
     return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=600' } });
   }
+  // Sports Desk → Betting: share of bets and money on each side, read hourly by the splits job (ingest/splits.py).
+  if (path === '/api/sports/splits' && method === 'GET') {
+    const body = await env.CACHE.get('splits');
+    return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=600' } });
+  }
   // Film → Box Office, Release Calendar and Awards, built twice a day by the film job (ingest/film.py). Passed through as stored.
   if (path === '/api/film' && method === 'GET') {
     const body = await env.CACHE.get('film');

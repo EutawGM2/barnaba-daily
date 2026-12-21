@@ -189,6 +189,7 @@ def bills(now: datetime) -> tuple[list[dict], str]:
         about = STATUS.sub("", about)
         about = re.sub(r"\(?\bPDF\b\)?|\bDownload\b|\b\d+(?:\.\d+)?\s*[KM]B\b", " ", BILL.sub(" ", about), flags=re.I)
         about = _clean(about).strip(" -–|,:()")
+        about = re.sub(r"^(?:AN ORDINANCE|A?\s*RESOLUTION)\s+(?:concerning:?\s*)?", "", about, flags=re.I)
         pdf = next((a for a in row.find_all("a", href=True) if a["href"].lower().endswith(".pdf")), None) or row.find("a", href=True)
         out.append({
             "id": _id("bill", number), "kind": "bill", "title": f"{number}: {about[:180]}" if about else number,

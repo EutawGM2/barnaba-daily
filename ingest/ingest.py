@@ -26,11 +26,11 @@ import feedparser
 import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from cloudflare import D1  # noqa: E402
+from cloudflare import D1, KV  # noqa: E402
 from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, NEAR_HOME, NEAR_REASON, TEAMS, gnews  # noqa: E402
 from tags import BATCH, MAX_CALLS, OFF, tag_stories  # noqa: E402
 import civic  # noqa: E402
-import pollen  # noqa: E402
+import airquality  # noqa: E402
 import events as local_events  # noqa: E402
 import trade_desk  # noqa: E402
 
@@ -584,7 +584,11 @@ def main():
         sample = "%0A".join(f"{datetime.fromtimestamp(e['start_at'], local_events.NY):%a %b %d %I:%M %p} {e['title'][:60]} ({e['venue'] or e['source']})".replace("%", "%25")
                             for e in found_events[:15])
         print(f"::notice title=Local events ({len(found_events)} found, {near} near home)::{'%0A'.join(report)}%0A{sample}")
-        print('::notice title=Air and pollen sources::' + '%0A'.join(l.replace('%', '%25').replace('\n', ' ') for l in pollen.probe()))
+        air, report = airquality.collect()
+        balt = next((a for a in (air or {}).get("areas", []) if a["name"] == "Metro Baltimore"), None)
+        lines = [report] + ([f"{d['date']}: {d['aqi']} {d['cat']} ({d['pollutant']}){' ACTION DAY' if d['action'] else ''}" for d in balt["days"]]
+                            + [f"Yesterday: {balt['yesterday']}", f"Discussion: {balt['discussion'][:300]}"] if balt else ["Metro Baltimore not found"])
+        print("::notice title=Air quality forecast (Metro Baltimore)::" + "%0A".join(l.replace("%", "%25") for l in lines))
         found_civic, report, _ = civic.collect()
         def civic_line(c):
             when = f"{datetime.fromtimestamp(c['at'], civic.NY):%a %b %d %I:%M %p} " if c["at"] else ""
@@ -620,6 +624,10 @@ def main():
     desk_new(db, watchlists)
     backfill_photos(db)
     refresh_events(db)
+    try:
+        print(airquality.refresh(KV()))
+    except Exception as ex:  # noqa: BLE001  (never let the air forecast stop the news)
+        print(f"::warning title=Air quality::{ex}")
     db.query("DELETE FROM stories WHERE published_at < ? AND (section IS NULL OR section != 'research')", [NOW - KEEP_FOR])
     db.query("DELETE FROM stories WHERE published_at < ? AND section = 'research'", [NOW - 60 * 86400])
     print(f"Wrote {len(new)} new stories to D1.")

@@ -116,6 +116,12 @@ async function route(request, env, url, ctx) {
     const body = await env.CACHE.get(`trends:${lg}`);
     return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=600' } });
   }
+  // Weather → Allergy & Air: official air-quality forecasts for Mid-Atlantic areas, refreshed by the ingest job
+  // from AirNow (ingest/airquality.py). Passed through as stored; the phone picks the nearest area.
+  if (path === '/api/weather/air' && method === 'GET') {
+    const body = await env.CACHE.get('air');
+    return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=900' } });
+  }
   // Film → Box Office, Release Calendar and Awards, built twice a day by the film job (ingest/film.py). Passed through as stored.
   if (path === '/api/film' && method === 'GET') {
     const body = await env.CACHE.get('film');

@@ -40,6 +40,9 @@ BOX_NAMES = {
     "business": "Sports Business: franchise valuations, media rights, sports tech startups, salary caps and contracts, "
                 "NIL and college athletics money, team ownership, apparel and equipment innovation, careers in sports",
     "schools": "Anne Arundel County public schools, their calendar, and Benfield Elementary and its feeder schools",
+    "civic": "Anne Arundel County government: the County Council and County Executive, county bills and laws, "
+             "public hearings and community meetings, zoning and planning, the county budget, and state laws from "
+             "the General Assembly that affect Anne Arundel County. Stories from other counties are off-topic",
     "bay": "The Chesapeake Bay, local rivers, the environment, and parks and recreation in Anne Arundel County",
     "streaming": "The streaming business: services, subscribers, deals, strategy and what is coming to streaming",
     "market": "Market watch for a beer distributor in Maryland, DC and Delaware: liquor licenses and liquor board "

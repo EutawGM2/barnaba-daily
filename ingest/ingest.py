@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from cloudflare import D1  # noqa: E402
 from feeds import BLOCKED_DOMAINS, BLOCKED_SOURCES, CHAINS, DEFAULT_WATCHLISTS, FEEDS, NEAR_HOME, NEAR_REASON, TEAMS, gnews  # noqa: E402
 from tags import BATCH, MAX_CALLS, OFF, tag_stories  # noqa: E402
+import civic  # noqa: E402
 import events as local_events  # noqa: E402
 import trade_desk  # noqa: E402
 
@@ -582,6 +583,12 @@ def main():
         sample = "%0A".join(f"{datetime.fromtimestamp(e['start_at'], local_events.NY):%a %b %d %I:%M %p} {e['title'][:60]} ({e['venue'] or e['source']})".replace("%", "%25")
                             for e in found_events[:15])
         print(f"::notice title=Local events ({len(found_events)} found, {near} near home)::{'%0A'.join(report)}%0A{sample}")
+        found_civic, report, _ = civic.collect()
+        def civic_line(c):
+            when = f"{datetime.fromtimestamp(c['at'], civic.NY):%a %b %d %I:%M %p} " if c["at"] else ""
+            return f"[{c['kind']}] {when}{c['title'][:90]} ({c['status'] or c['detail'] or '-'}) {c['url'][:80]}"
+        print(f"::notice title=County government ({len(found_civic)} found)::"
+              + "%0A".join(l.replace("%", "%25") for l in report + [civic_line(c) for c in found_civic[:25]]))
         return
 
     existing = db.query("SELECT id, title_key FROM stories WHERE published_at > ?", [NOW - 61 * 86400])
@@ -629,6 +636,12 @@ def refresh_events(db: D1) -> None:
     found, report, ok = local_events.collect()
     local_events.save(db, found, ok, NOW)
     print("Events: " + "; ".join(report))
+    try:
+        items, report, ok = civic.collect()
+        civic.save(db, items, ok, NOW)
+        print("County government: " + "; ".join(report))
+    except Exception as ex:  # the civic table arrives with the next deploy
+        print(f"County government skipped: {ex}")
 
 
 if __name__ == "__main__":

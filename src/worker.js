@@ -30,7 +30,7 @@ const BOXES = {
   film: [{ section: 'streaming', title: 'Streaming Business' }],
   // "front" is how many of the box's stories also show on the Front Page (3 if not given).
   sports: [{ section: 'intel', title: 'Sports Intelligence', front: 2 }, { section: 'business', title: 'Sports Business', front: 2 }],
-  local: [{ section: 'schools', title: 'Schools · AACPS & Benfield', days: 30, front: 2 }, { section: 'bay', title: 'The Bay & Outdoors', front: 1 }],
+  local: [{ section: 'civic', title: 'County Government · Anne Arundel', days: 14, front: 2 }, { section: 'schools', title: 'Schools · AACPS & Benfield', days: 30, front: 2 }, { section: 'bay', title: 'The Bay & Outdoors', front: 1 }],
 };
 const BOX_SECTIONS = Object.values(BOXES).flat().map((b) => b.section);
 const COLS = 'id, url, title, summary, source, image, tab, section, reason, is_top, priority, watch, tags, published_at, fetched_at';
@@ -433,6 +433,7 @@ async function frontPage(env) {
 async function tabPage(env, tab) {
   const since = now() - 7 * DAY; // watchlist searches look back a week
   const eventsP = tab === 'local' ? upcomingEvents(env, 14, 24) : null;
+  const civicP = tab === 'local' ? civicItems(env) : null;
   const defs = BOXES[tab] || [];
   const cols = tab === 'trade' ? `${COLS}, cov` : COLS; // the Trade tab is weighted by coverage area too
   const queries = [
@@ -461,6 +462,7 @@ async function tabPage(env, tab) {
   return {
     lead, secondary: list.slice(0, n), stories: list.slice(n, 50), boxes, ...(eventsP ? { events: await eventsP } : {}),
     ...(deskP ? { desk: await deskP } : {}),
+    ...(civicP ? { civic: await civicP } : {}),
     updated: latest(results), fetched: lastFetch(results),
   };
 }
@@ -487,6 +489,25 @@ async function upcomingEvents(env, days, n) {
   } catch (err) {
     console.error('events', err); // the table arrives with its migration
     return [];
+  }
+}
+
+// Anne Arundel County government (see ingest/civic.py): the next public meetings, and the bills before the Council,
+// soonest hearing first.
+async function civicItems(env) {
+  try {
+    const t = now();
+    const [m, b] = await env.DB.batch([
+      env.DB.prepare("SELECT title, url, at, all_day, detail FROM civic_items WHERE kind = 'meeting' AND at > ? ORDER BY at LIMIT 8")
+        .bind(t - 3 * 3600),
+      // Coming hearings soonest first, then the rest newest hearing first.
+      env.DB.prepare("SELECT title, url, at, status FROM civic_items WHERE kind = 'bill' "
+        + 'ORDER BY COALESCE(at, 0) <= ?1, CASE WHEN at > ?1 THEN at ELSE -COALESCE(at, 0) END, title LIMIT 40').bind(t),
+    ]);
+    return { meetings: m.results, bills: b.results };
+  } catch (err) {
+    console.error('civic', err); // the table arrives with its migration
+    return { meetings: [], bills: [] };
   }
 }
 

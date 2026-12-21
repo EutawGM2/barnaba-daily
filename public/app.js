@@ -324,6 +324,45 @@
       || '<p class="why">Nothing new in the past month.</p>'}${links}</div>`;
   }
 
+  // Anne Arundel County government on the Local tab: the next public meetings, the bills before the County Council
+  // (from the Council's own pages; see ingest/civic.py), and news about the county government.
+  const CIVIC_LINKS = [['County Council', 'https://www.aacounty.org/county-council'],
+    ['Bills', 'https://www.aacounty.org/county-council/legislation/current-legislation'],
+    ['Meeting calendar', 'https://www.aacounty.org/county-council/meetings/meeting-calendar'],
+    ['Watch or testify', 'https://www.aacounty.org/node/965']];
+
+  function civicHtml(c, newsBox) {
+    const meetings = (c && c.meetings) || [];
+    const bills = (c && c.bills) || [];
+    const news = (newsBox && newsBox.stories) || [];
+    const now = Date.now() / 1000;
+    const when = (t, allDay) => {
+      const d = new Date(t * 1000);
+      const day = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      return allDay ? day : `${day}, ${d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`;
+    };
+    const meetRows = meetings.map((m) => `<a class="ev" href="${esc(safeUrl(m.url))}" target="_blank" rel="noopener">
+      <span class="ev-t">${esc(when(m.at, m.all_day).replace(/, (?=\d+:)/, ' '))}</span><span class="ev-b"><b>${esc(m.title)}</b>${m.detail ? `<span class="ev-w">${esc(m.detail)}</span>` : ''}</span></a>`).join('');
+    const billRow = (b) => {
+      const hearing = b.at ? (b.at > now ? `Public hearing ${when(b.at, true)}` : `Heard ${when(b.at, true)}`) : '';
+      const note = [b.status, hearing].filter(Boolean).join(' · ');
+      return `<a class="ev bill" href="${esc(safeUrl(b.url))}" target="_blank" rel="noopener"><span class="ev-b"><b>${esc(b.title)}</b>${note ? `<span class="ev-w">${esc(note)}</span>` : ''}</span></a>`;
+    };
+    const soon = bills.filter((b) => b.at && b.at > now);
+    const firstBills = (soon.length ? soon : bills).slice(0, 5);
+    const moreBills = bills.filter((b) => !firstBills.includes(b));
+    const links = `<div class="box-links"><span class="sc">Go to</span> ${CIVIC_LINKS.map(([n, u]) =>
+      `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a>`).join('')}</div>`;
+    if (!meetings.length && !bills.length && !news.length) return '';
+    return `<section class="section civic" aria-label="Anne Arundel County government">
+      <h2 class="sc label">County Government · Anne Arundel</h2>
+      ${meetRows ? `<div class="openings events"><div class="sc">Public Meetings</div>${meetRows}</div>` : ''}
+      ${bills.length ? `<div class="openings events"><div class="sc">Before the County Council</div>${firstBills.map(billRow).join('')}
+        ${moreBills.length ? `<details class="tdash-more"><summary>${moreBills.length} more bills and resolutions</summary>${moreBills.map(billRow).join('')}</details>` : ''}</div>` : ''}
+      ${news.length ? `<div class="openings"><div class="sc">County News & Laws</div>${news.map((s) => itemHtml(s)).join('')}</div>` : ''}
+      ${links}</section>`;
+  }
+
   // Upcoming local events, grouped by day (from /api/feed: the Front Page's next week, the Local tab's next two).
   function eventsHtml(list, title, more) {
     if (!list || !list.length) return '';
@@ -574,8 +613,9 @@
     const sub = tab === 'sports' ? sportsSub('news') : tab === 'trade' ? tradeSub('desk') + tradeDashHtml(d.desk) : tab === 'film' ? filmSub('desk') : tab === 'markets' ? marketsSub('news') : '';
     if (!d.lead && !(d.stories || []).length && !boxes.some((b) => b.stories.length)) return sub + quickLinks(tab) + emptyHtml();
     let html = sub + quickLinks(tab) + leadHtml(d.lead, TAB_NAMES[tab]) + gridHtml(d.secondary, false)
-      + (tab === 'local' ? eventsHtml(d.events, 'Coming Up Around Town') : '');
+      + (tab === 'local' ? civicHtml(d.civic, boxes.find((b) => b.title.startsWith('County Government'))) + eventsHtml(d.events, 'Coming Up Around Town') : '');
     for (const b of boxes) {
+      if (tab === 'local' && b.title.startsWith('County Government')) continue; // shown in civicHtml
       const box = boxHtml(b, true);
       if (box) html += `<section class="section" aria-label="${esc(b.title)}">${box}</section>`;
     }
@@ -602,7 +642,7 @@
     if (cached && !refresh) paint(tab, cached);
     else if (!cached && !quiet) view.innerHTML = skeleton();
     loading = true;
-    const liveP = STRIP_TABS.includes(tab) ? loadLive(refresh) : null;
+    const liveP = STRIP_TABS.includes(tab) || tab === 'local' ? loadLive(refresh) : null;
     try {
       const res = await fetch(`/api/feed?tab=${tab}`, { cache: refresh ? 'no-cache' : 'default' });
       if (!res.ok) throw new Error(res.status);
@@ -638,8 +678,9 @@
     setEdition(data);
     view.className = tab === 'front' ? '' : `d-${tab}`; // each desk has its own color
     const live = store.get('bd-live', null);
-    view.innerHTML = (tab === 'front' ? weatherHtml(live && live.weather) : '') + stripHtml(tab, live) +
+    view.innerHTML = (tab === 'front' || tab === 'local' ? weatherHtml(live && live.weather, tab === 'local') : '') + stripHtml(tab, live) +
       (tab === 'front' ? renderFront(data) : renderTab(tab, data));
+    if (tab === 'local') nwsWords();
   }
 
   // ---------- weather ----------
@@ -677,12 +718,15 @@
     return new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' });
   }
 
-  function weatherHtml(w) {
-    if (!w || !w.current || w.current.temp === null) return '';
+  // words: the Local tab also shows the National Weather Service forecast in words (filled in by nwsWords) and each
+  // alert's full headline.
+  function weatherHtml(w, words) {
+    if (!w || !w.current || w.current.temp === null) return words ? '<section class="weather" aria-label="Weather"><div id="nws-words"></div></section>' : '';
     const c = w.current;
     const today = (w.days || [])[0] || {};
     const alerts = (w.alerts || []).map((a) => `<div class="wx-alert">⚠\uFE0E ${esc(a.event)}${a.ends ? ` until ${esc(new Date(a.ends).toLocaleString('en-US',
-      { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }))}` : ''}</div>`).join('');
+      { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }))}` : ''}${words && a.headline
+      ? `<span class="wx-alert-h">${esc(a.headline)}</span>` : ''}</div>`).join('');
     // Chance of rain: blue text with a small bar.
     const pop = (p) => (p ? `<div class="wx-s pop">${esc(p)}%<i style="width:${Math.min(100, Math.max(8, p))}%"></i></div>` : '<div class="wx-s">&nbsp;</div>');
     const cell = (label, glyph, main, p) => `<div class="wx-cell"><div class="wx-l">${esc(label)}</div><div class="wx-g">${glyph}</div>
@@ -699,7 +743,43 @@
       ${alerts}
       ${hours.length ? `<div class="wx-grid">${hours.join('')}</div>` : ''}
       ${days.length ? `<div class="wx-grid wx-days">${days.join('')}</div>` : ''}
+      ${words ? '<div id="nws-words"></div>' : ''}
     </section>`;
+  }
+
+  // The National Weather Service forecast in words (tonight, tomorrow ...) for the weather location. The phone asks
+  // weather.gov directly (free, no key); the forecast office's address is kept, and the forecast for 30 minutes.
+  async function nwsWords() {
+    const draw = (f) => {
+      const el = document.getElementById('nws-words');
+      if (!el || !f || !f.periods || !f.periods.length) return;
+      const p = (x) => `<p><b>${esc(x.name)}:</b> ${esc(x.text)}</p>`;
+      el.innerHTML = `<div class="nws-words"><div class="sc">National Weather Service</div>${f.periods.slice(0, 2).map(p).join('')}
+        ${f.periods.length > 2 ? `<details class="tdash-more"><summary>The next few days</summary>${f.periods.slice(2, 8).map(p).join('')}</details>` : ''}</div>`;
+    };
+    let place = null;
+    try { place = JSON.parse(localStorage.getItem('bd-wx-place')); } catch { /* none */ }
+    if (!place) {
+      try { ({ place } = await (await fetch('/api/weather/place')).json()); } catch { /* offline */ }
+    }
+    if (!place || place.lat === undefined) return;
+    const key = `${Number(place.lat).toFixed(4)},${Number(place.lon).toFixed(4)}`;
+    const saved = store.get('bd-nws-words', null);
+    if (saved && saved.key === key) draw(saved);
+    if (saved && saved.key === key && Date.now() - saved.at < 30 * 60 * 1000) return;
+    const NWS = { headers: { Accept: 'application/geo+json' } };
+    try {
+      let office = saved && saved.key === key ? saved.office : null;
+      if (!office) {
+        const pt = await (await fetch(`https://api.weather.gov/points/${key}`, NWS)).json();
+        office = pt.properties && pt.properties.forecast;
+      }
+      if (!office) return;
+      const fc = await (await fetch(office, NWS)).json();
+      const periods = ((fc.properties && fc.properties.periods) || []).map((x) => ({ name: x.name, text: x.detailedForecast }));
+      const f = { key, office, at: Date.now(), periods };
+      if (periods.length) { store.set('bd-nws-words', f); draw(f); }
+    } catch { /* outside the US, or offline: the forecast above is enough */ }
   }
 
   // ---------- live strip: scores, lines, index levels, prices ----------

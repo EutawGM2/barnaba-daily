@@ -1002,3 +1002,11 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .cb i { position: absolute; bottom: 0; left: 0; right: 0; }
 .cb-g { background: var(--desk, var(--accent)); opacity: .85; }
 .cb-c { background: var(--ink); opacity: .8; }
+
+/* Local tab: the weather service's forecast in words, and Anne Arundel County government */
+.weather .wx-alert-h { display: block; }
+.nws-words { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.nws-words .sc { font-size: calc(12px * var(--fs)); }
+.nws-words p { margin: 4px 0; font-size: calc(14px * var(--fs)); line-height: 1.4; }
+.civic .events .ev.bill { display: block; }
+.civic .events .ev-t { width: 6.6em; }

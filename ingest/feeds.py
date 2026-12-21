@@ -228,8 +228,16 @@ FEEDS += [
     gnews('"Arnold, Md" OR "Arnold, Maryland" OR Broadneck', LOCAL, "GN Arnold", days=7),
     gnews('"Millersville, Md" OR "Millersville, Maryland" OR "Kinder Farm"', LOCAL, "GN Millersville", days=7),
     gnews('"Pasadena, Md" OR "Pasadena, Maryland" OR "Mountain Road" Pasadena', LOCAL, "GN Pasadena", days=7),
+    # County Government box: the County Council, county laws and public meetings (the meeting calendar and bills
+    # themselves come from the Council's pages; see civic.py).
     gnews('"Anne Arundel County Council" OR "Anne Arundel County Executive" OR "Anne Arundel" budget OR "property tax"',
-          LOCAL, "GN county government", days=3),
+          LOCAL, "GN county government", days=3, section="civic", reason="Anne Arundel County government."),
+    gnews('"Anne Arundel" (bill OR legislation OR ordinance OR "new law" OR "public hearing" OR "town hall" OR "community meeting")',
+          LOCAL, "GN county laws and meetings", days=7, section="civic", reason="A county law or public meeting."),
+    gnews('"Anne Arundel" ("planning and zoning" OR "board of appeals" OR rezoning OR "region plan" OR "comprehensive plan" OR "critical area")',
+          LOCAL, "GN county zoning", days=14, section="civic", reason="Zoning and planning in Anne Arundel County."),
+    gnews('"Anne Arundel" ("General Assembly" OR "county delegation" OR Annapolis lawmakers) bill', LOCAL,
+          "GN county delegation", days=7, section="civic", reason="State lawmakers and bills affecting Anne Arundel."),
     gnews('"Anne Arundel" police OR fire OR crash', LOCAL, "GN county public safety", days=2),
     gnews('"Anne Arundel" OR Annapolis road closure OR "lane closure" OR SHA OR "Route 2" OR "Route 50" OR "Ritchie Highway"',
           LOCAL, "GN roads", days=3),

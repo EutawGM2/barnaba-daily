@@ -1604,7 +1604,7 @@
   // The Weather tab lives in weather.js; #weather is the Overview, #weather/forecast the Forecast.
   const isWeather = (r) => /^weather(\/(forecast|radar|activities|travel|marine|advanced))?$/.test(r || '');
   // Sports Desk → Game Day, Betting and Weather live in sportsdesk.js.
-  const isSportsPage = (r) => /^sports\/(gameday|betting(\/(nfl|ncaaf|nba|ncaab|mlb))?|weather)$/.test(r || '');
+  const isSportsPage = (r) => /^sports\/(gameday|betting(\/(nfl|ncaaf|nba|ncaab|nhl|mlb))?|weather)$/.test(r || '');
   const isSportsy = (r) => isScores(r) || isSportsPage(r);
   function showSports(force) {
     if (!window.BDSports) { view.innerHTML = `${sportsSub('')}<p class="muted">Loading…</p>`; return Promise.resolve(); }

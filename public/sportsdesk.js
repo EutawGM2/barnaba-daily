@@ -1,7 +1,7 @@
 // Barnaba Daily: Sports Desk → Game Day, Betting and Weather. Plain JavaScript, no build step.
 // Game Day: the next game for every NFL and MLB team on the watchlists (Ravens, Orioles), from ESPN's team schedule
 // and game preview (line, matchup predictor, injuries, leaders, standings), plus the stadium forecast.
-// Betting: this week's board for each league (open and current lines, the move, moneyline odds, power ratings) and
+// Betting: this week's board for each league (NFL, college football, NBA, college basketball, NHL, MLB) (open and current lines, the move, moneyline odds, power ratings) and
 // records against the spread and over/under for every team, worked out twice a day by ingest/trends.py, betting
 // splits (share of bets and money on each side) read hourly by ingest/splits.py, and the
 // payout, parlay and odds-converter tools in betcalc.js.
@@ -12,7 +12,16 @@
   const A = () => window.BDApp;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const getJson = (u) => fetch(u).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))));
-  const LEAGUES = [['nfl', 'NFL'], ['ncaaf', 'NCAA FB'], ['nba', 'NBA'], ['ncaab', 'NCAA BB'], ['mlb', 'MLB']];
+  const LEAGUES = [['nfl', 'NFL'], ['ncaaf', 'NCAA FB'], ['nba', 'NBA'], ['ncaab', 'NCAA BB'], ['nhl', 'NHL'], ['mlb', 'MLB']];
+  // Baseball and hockey are bet on the moneyline: the favorite is the side with the shorter odds, and the run line or
+  // puck line is always 1.5, so there's no point spread to track. Records against the spread are left out for them.
+  const ML_LEAGUES = ['mlb', 'nhl'];
+  const mlLeague = (lg) => ML_LEAGUES.includes(lg);
+  const SPREAD_NAME = { mlb: 'Run line', nhl: 'Puck line' };
+  const UNIT = { mlb: 'runs', nhl: 'goals' };
+  // What to say when a league's board is empty. Hockey also has short breaks (Christmas, the All-Star week) mid-season.
+  const offSeason = (lg) => (lg === 'mlb' ? 'No games on the board. Opening Day is in late March.'
+    : lg === 'nhl' ? ([6, 7, 8].includes(new Date().getMonth()) ? 'No games on the board. The NHL season starts in October.' : 'No NHL games today or tomorrow.') : '');
   const LG_NAME = Object.fromEntries(LEAGUES);
   const PI_NAME = { fpi: 'FPI', bpi: 'BPI' };
   const BIG = { spread: 1.5, total: 2 }; // the same line moves the push alerts use
@@ -78,9 +87,13 @@
     return { h: Math.round((100 * h) / (h + a)), a: Math.round((100 * a) / (h + a)) };
   }
 
-  function lineRows(L, home, away, baseball) {
+  function lineRows(L, home, away, lg) {
     const rows = [];
-    if (L.sp !== null && !baseball) {
+    if (L.sp !== null && lg === 'nhl') {
+      // The puck line is always 1.5 goals, so only who's giving it matters. ESPN's favorite is the side at −1.5.
+      const fav = L.sp < 0 ? home : L.sp > 0 ? away : null;
+      if (fav) rows.push(['Puck line', `<b>${esc(fav)} −${Math.abs(L.sp)}</b>`]);
+    } else if (L.sp !== null && !mlLeague(lg)) {
       const fav = L.sp < 0 ? home : L.sp > 0 ? away : null;
       const now = fav ? `${esc(fav)} ${sign(-Math.abs(L.sp))}` : 'Pick ’em';
       let open = '';
@@ -124,18 +137,19 @@
   }
 
   // A team's betting record, in a sentence or two, for the role it plays in this game.
-  function teamTrend(T, id, abbr, side, favored) {
+  // Moneyline sports (baseball, hockey) get won-lost records instead of records against the spread.
+  function teamTrend(T, id, abbr, side, favored, ml) {
     const t = T && T.teams && T.teams[id];
-    if (!t || !t.ats) return '';
-    const bits = [`${rec(t.ats)} ATS`];
-    const split = side === 'home' ? ['at home', t.hats] : ['on the road', t.aats];
+    if (!t || !(ml ? t.su : t.ats)) return '';
+    const bits = [ml ? `${rec(t.su)}` : `${rec(t.ats)} ATS`];
+    const split = ml ? (side === 'home' ? ['at home', t.hsu] : ['on the road', t.asu]) : side === 'home' ? ['at home', t.hats] : ['on the road', t.aats];
     if (split[1] && split[1][0] + split[1][1]) bits.push(`${rec(split[1])} ${split[0]}`);
     if (favored !== null) {
-      const r = favored ? t.fats : t.dats;
+      const r = ml ? (favored ? t.fsu : t.dsu) : favored ? t.fats : t.dats;
       if (r && r[0] + r[1]) bits.push(`${rec(r)} as ${favored ? 'favorite' : 'underdog'}`);
     }
     if (t.ou && t.ou[0] + t.ou[1]) bits.push(`O/U ${rec(t.ou)}`);
-    const st = streakWords(t.ats_streak, t.ou_streak);
+    const st = streakWords(ml ? '' : t.ats_streak, t.ou_streak);
     return `<li><b>${esc(abbr)}</b> ${bits.map((b) => `<span>${b}</span>`).join(' · ')}${st ? ` · <span class="muted">${st}</span>` : ''}</li>`;
   }
   function streakWords(ats, ou) {
@@ -175,17 +189,17 @@
   const rk = (t) => (t.rank && t.rank <= 25 ? `<span class="muted">${t.rank}</span> ` : '');
 
   function boardCard(g, lg, T, mine) {
-    const baseball = lg === 'mlb';
+    const ml = mlLeague(lg);
     const when = g.state === 'in' ? `<b>Live</b> · ${esc(g.detail)} · ${esc(g.a.abbr)} ${esc(g.a.score)}, ${esc(g.h.abbr)} ${esc(g.h.score)}`
       : g.state === 'post' ? `Final · ${esc(g.a.abbr)} ${esc(g.a.score)}, ${esc(g.h.abbr)} ${esc(g.h.score)}` : esc(etWhen(g.date));
     const head = `<h3 class="wxs-t"><a href="#box/${lg}/${esc(g.id)}">${mine ? '★ ' : ''}${rk(g.a)}${esc(g.a.name)} ${g.neutral ? 'vs.' : 'at'} ${rk(g.h)}${esc(g.h.name)}</a></h3>
       <div class="wxs-meta">${when}${g.tv ? ` · ${esc(g.tv)}` : ''}${g.note ? `<br>${esc(g.note)}` : ''}</div>`;
     if (!g.L) return `<article class="sd-game">${head}<p class="muted">No line posted yet.</p></article>`;
-    const rows = lineRows(g.L, g.h.abbr, g.a.abbr, baseball);
+    const rows = lineRows(g.L, g.h.abbr, g.a.abbr, lg);
     const pv = powerView(T, g.L, g.h.id, g.a.id, g.h.abbr, g.a.abbr, g.neutral);
     if (pv) rows.push([PI_NAME[T.pi], pv]);
-    const favH = baseball ? (g.L.hm !== null && g.L.am !== null ? g.L.hm < g.L.am : null) : g.L.sp === null || g.L.sp === 0 ? null : g.L.sp < 0;
-    const tr = [teamTrend(T, g.a.id, g.a.abbr, 'away', favH === null ? null : !favH), teamTrend(T, g.h.id, g.h.abbr, 'home', favH)].join('');
+    const favH = ml ? (g.L.hm !== null && g.L.am !== null ? g.L.hm < g.L.am : null) : g.L.sp === null || g.L.sp === 0 ? null : g.L.sp < 0;
+    const tr = [teamTrend(T, g.a.id, g.a.abbr, 'away', favH === null ? null : !favH, ml), teamTrend(T, g.h.id, g.h.abbr, 'home', favH, ml)].join('');
     return `<article class="sd-game">${head}${factTable(rows)}${tr ? `<ul class="sd-trend">${tr}</ul>` : ''}</article>`;
   }
 
@@ -232,7 +246,7 @@
     if (!list) return `<section class="wxd-card" aria-label="Betting splits">${head}<p class="muted">The splits are read every hour from 9 AM to midnight. Check back after the next run.</p></section>`;
     const cut = Date.now() - 4 * 36e5;
     const games = list.filter((g) => !g.t || Date.parse(g.t) >= cut);
-    if (!games.length) return `<section class="wxd-card" aria-label="Betting splits">${head}<p class="muted">${lg === 'mlb' ? 'No games on the board. Opening Day is in late March.' : 'No upcoming games with splits right now.'}</p></section>`;
+    if (!games.length) return `<section class="wxd-card" aria-label="Betting splits">${head}<p class="muted">${offSeason(lg) && !list.length ? offSeason(lg) : 'No upcoming games with splits right now.'}</p></section>`;
     const isMine = (g) => [g.a, g.h].some((n) => mine.some((m) => m.includes(String(n).toLowerCase())));
     const hot = (g) => ['sp', 'tot'].map((k) => splitRead(g[k], splitSides(g, k))).filter(Boolean);
     const score = (g) => (hot(g).some((r) => r.vs) ? 2 : hot(g).some((r) => r.sharp) ? 1 : 0);
@@ -243,7 +257,7 @@
       const pub = hot(g).find((r) => r.pub); // the spread first, then the total
       return `<details class="sp-game"${score(g) === 2 || isMine(g) ? ' open' : ''}><summary><span class="sp-t">${isMine(g) ? '★ ' : ''}${esc(g.a)} at ${esc(g.h)}</span>
         <span class="wxs-meta">${g.t ? esc(etWhen(g.t)) : ''}${score(g) === 2 ? ' · <span class="sd-move">Sharp vs. public</span>' : score(g) ? ' · <span class="sp-lean">Money lean</span>' : ''}${pub ? ` · Public on ${esc(pub.pub)} (${pub.pubBets}%)` : ''}</span></summary>
-        ${splitRow(g, 'sp', 'Spread')}${splitRow(g, 'tot', 'Total')}${splitRow(g, 'ml', 'Moneyline')}
+        ${splitRow(g, 'sp', SPREAD_NAME[lg] || 'Spread')}${splitRow(g, 'tot', 'Total')}${splitRow(g, 'ml', 'Moneyline')}
         <p class="wxd-src"><a href="${esc(g.url)}" target="_blank" rel="noopener">Full game splits ›</a></p></details>`;
     };
     const upd = S.updated ? ` Updated ${new Date(S.updated.replace(/Z$/, ':00Z')).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET.` : '';
@@ -265,11 +279,11 @@
     const t = T.trends;
     if (!t || !t.games) return '<p class="muted">The season hasn’t started, so there are no records yet.</p>';
     const row = (label, r) => `<tr><th scope="row">${label}</th><td><span class="sd-nw"><b>${pct(r) ?? '—'}%</b>${bar(pct(r))}</span><br><span class="muted">${rec(r)}</span></td></tr>`;
-    const unit = lg === 'mlb' ? 'runs' : 'points';
+    const unit = UNIT[lg] || 'points';
     const rows = [];
-    if (lg !== 'mlb') rows.push(row('Home teams against the spread', t.hats), row('Favorites against the spread', t.fats));
+    if (!mlLeague(lg)) rows.push(row('Home teams against the spread', t.hats), row('Favorites against the spread', t.fats));
     rows.push(row('Favorites winning outright', t.fsu), row('Home teams winning outright', t.hsu), row('Games going over the total', t.ou));
-    if (t.rl) rows.push(row('Run-line favorites (−1.5) covering', t.rl));
+    if (t.rl) rows.push(row(`${SPREAD_NAME[lg] || 'Run line'} favorites (−1.5) covering`, t.rl));
     (t.buckets || []).forEach((b) => {
       const size = b.hi >= 99 ? `${b.lo}+` : b.lo === 0 ? `up to ${b.hi}` : `${b.lo}–${b.hi}`;
       if (b.rec[0] + b.rec[1]) rows.push(row(`Favorites of ${size} points against the spread`, b.rec));
@@ -302,26 +316,26 @@
     list.sort(by);
     const total = list.length;
     if (!showAll && !q) list = list.slice(0, 15);
-    const sorts = SORTS.filter(([k]) => k !== 'pi' || T.pi).filter(([k]) => lg !== 'mlb' || !k.startsWith('ats') && k !== 'cover');
+    const sorts = SORTS.filter(([k]) => k !== 'pi' || T.pi).filter(([k]) => !mlLeague(lg) || !k.startsWith('ats') && k !== 'cover');
     const piName = PI_NAME[T.pi];
     const rows = list.map((t) => {
       const split = (label, r) => (r && r[0] + r[1] + (r[2] || 0) ? `<tr><th scope="row">${label}</th><td>${rec(r)}${pct(r) !== null ? ` <span class="muted">(${pct(r)}%)</span>` : ''}</td></tr>` : '');
       const last = (t.last || []).slice().reverse().map((x) => `<tr><td>${esc(String(x[0]).slice(5).replace('-', '/'))}</td><td>${esc(x[1])}</td><td>${x[2] > x[3] ? 'W' : x[2] < x[3] ? 'L' : 'T'} ${esc(x[2])}-${esc(x[3])}</td>
         <td>${x[4] === null ? '' : esc(sign(x[4]))} ${x[6] ? `<b class="sd-r sd-${x[6]}">${x[6] === 'W' ? 'Cover' : x[6] === 'L' ? 'Miss' : 'Push'}</b>` : ''}</td><td>${x[5] ?? ''} ${x[7] ? `<span class="muted">${x[7] === 'O' ? 'Over' : x[7] === 'U' ? 'Under' : 'Push'}</span>` : ''}</td></tr>`).join('');
       return `<details class="sd-team"><summary><span class="sd-tn">${esc(t.s || t.n)}</span>
-          <span>${rec(t.su)}</span><span>${lg === 'mlb' ? '' : `${rec(t.ats)}`}</span><span>${rec(t.ou)}</span><span>${lg === 'mlb' ? (t.ppg ?? '') : t.cov === null || t.cov === undefined ? '' : sign(t.cov)}</span>${piName ? `<span>${t.pi ?? ''}</span>` : ''}</summary>
+          <span>${rec(t.su)}</span><span>${mlLeague(lg) ? '' : `${rec(t.ats)}`}</span><span>${rec(t.ou)}</span><span>${mlLeague(lg) ? (t.ppg ?? '') : t.cov === null || t.cov === undefined ? '' : sign(t.cov)}</span>${piName ? `<span>${t.pi ?? ''}</span>` : ''}</summary>
         <div class="sd-tbody"><table class="wxd-table cond"><tbody>
-          ${lg === 'mlb' ? '' : split('Against the spread', t.ats) + split('At home', t.hats) + split('On the road', t.aats) + split('As favorite', t.fats) + split('As underdog', t.dats)}
+          ${mlLeague(lg) ? '' : split('Against the spread', t.ats) + split('At home', t.hats) + split('On the road', t.aats) + split('As favorite', t.fats) + split('As underdog', t.dats)}
           ${split('Straight up', t.su)}${split('Won as favorite', t.fsu)}${split('Won as underdog', t.dsu)}${split('Over/under', t.ou)}
           <tr><th scope="row">Scoring</th><td>${t.ppg ?? '—'} for, ${t.opp ?? '—'} against a game</td></tr>
           ${t.pi !== undefined ? `<tr><th scope="row">${piName}</th><td>${t.pi > 0 ? '+' : ''}${t.pi}${t.pir ? ` <span class="muted">(#${t.pir})</span>` : ''}</td></tr>` : ''}
-          ${streakWords(t.ats_streak, t.ou_streak) ? `<tr><th scope="row">Streak</th><td>${esc(streakWords(t.ats_streak, t.ou_streak))}</td></tr>` : ''}
+          ${streakWords(mlLeague(lg) ? "" : t.ats_streak, t.ou_streak) ? `<tr><th scope="row">Streak</th><td>${esc(streakWords(mlLeague(lg) ? "" : t.ats_streak, t.ou_streak))}</td></tr>` : ''}
         </tbody></table>
         ${last ? `<table class="wxd-table sd-log"><thead><tr><th>Date</th><th>Opp.</th><th>Score</th><th>Line</th><th>Total</th></tr></thead><tbody>${last}</tbody></table>` : ''}</div></details>`;
     }).join('');
     return `<div class="seg sd-sort" role="tablist" aria-label="Sort teams">${sorts.map(([k, l]) => `<button type="button" role="tab" data-sd-sort="${k}" aria-selected="${sortBy === k}">${l}</button>`).join('')}</div>
       <input class="sd-find" type="search" placeholder="Find a team" value="${esc(filter)}" data-sd-find aria-label="Find a team">
-      <div id="sdt-list"><div class="sd-teams"><div class="sd-th"><span class="sd-tn">Team</span><span>W-L</span><span>${lg === 'mlb' ? '' : 'ATS'}</span><span>O/U</span><span>${lg === 'mlb' ? 'Runs' : 'Cover'}</span>${piName ? `<span>${piName}</span>` : ''}</div>${rows || '<p class="muted">No teams match.</p>'}</div>
+      <div id="sdt-list"><div class="sd-teams"><div class="sd-th"><span class="sd-tn">Team</span><span>W-L</span><span>${mlLeague(lg) ? '' : 'ATS'}</span><span>O/U</span><span>${mlLeague(lg) ? (lg === 'nhl' ? 'Goals' : 'Runs') : 'Cover'}</span>${piName ? `<span>${piName}</span>` : ''}</div>${rows || '<p class="muted">No teams match.</p>'}</div>
       ${!showAll && !q && total > list.length ? `<button type="button" class="btn" data-sd-all>Show all ${total} teams</button>` : ''}</div>`;
   }
 
@@ -329,7 +343,7 @@
     const sub = A().sportsSub('betting');
     const chips = `<nav class="sb-leagues" aria-label="Leagues">${LEAGUES.map(([k, n]) => `<a href="#sports/betting/${k}"${k === lg ? ' aria-current="page"' : ''}>${esc(n)}</a>`).join('')}</nav>`;
     if (force) memo.clear();
-    if (!lastT || lastT.lg !== lg) { splitsAllShown = false; showAll = false; filter = ''; sortBy = lg === 'mlb' ? 'over' : 'ats'; }
+    if (!lastT || lastT.lg !== lg) { splitsAllShown = false; showAll = false; filter = ''; sortBy = mlLeague(lg) ? 'over' : 'ats'; }
     view.innerHTML = `${sub}${chips}<div id="sdb"><div class="skeleton"><div style="height:160px"></div><div style="height:300px"></div></div></div>`;
     view.querySelector('.sb-leagues [aria-current]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     const [T, games, mine, S] = await Promise.all([trendsFor(lg), board(lg).catch(() => null), A().myTeams(), splitsAll()]);
@@ -344,18 +358,18 @@
       const open = games.filter((g) => g.state !== 'post').sort((a, b) => isMine(b) - isMine(a) || (b.state === 'in') - (a.state === 'in') || Date.parse(a.date) - Date.parse(b.date));
       const withLine = open.filter((g) => g.L);
       const show = (lg === 'ncaab' || lg === 'ncaaf' ? withLine : open).slice(0, 40);
-      const moved = withLine.filter((g) => (g.L.osp !== null && g.L.sp !== null && Math.abs(g.L.sp - g.L.osp) >= BIG.spread) || (g.L.ot !== null && g.L.t !== null && Math.abs(g.L.t - g.L.ot) >= BIG.total));
+      const moved = withLine.filter((g) => (!mlLeague(lg) && g.L.osp !== null && g.L.sp !== null && Math.abs(g.L.sp - g.L.osp) >= BIG.spread) || (g.L.ot !== null && g.L.t !== null && Math.abs(g.L.t - g.L.ot) >= BIG.total));
       boardHtml = show.length
         ? `${moved.length ? `<p class="sd-note"><span class="sd-move">${moved.length} big move${moved.length > 1 ? 's' : ''}</span> since the open: ${moved.slice(0, 6).map((g) => `${esc(g.a.abbr)}–${esc(g.h.abbr)}`).join(', ')}${moved.length > 6 ? '…' : ''}</p>` : ''}
           ${show.map((g) => boardCard(g, lg, T, isMine(g))).join('')}${open.length > show.length ? `<p class="muted">${open.length - show.length} more games without a line or not shown.</p>` : ''}`
-        : `<p class="muted">${lg === 'mlb' ? 'No games on the board. Opening Day is in late March.' : 'No games on the board right now.'}</p>`;
+        : `<p class="muted">${offSeason(lg) || 'No games on the board right now.'}</p>`;
     }
     const updated = T.updated ? `Records updated ${new Date(T.updated.replace(/Z$/, ':00Z')).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET.` : '';
     el.innerHTML = `<section class="wxd-card" aria-label="The board"><h2 class="sc label">The board · ${esc(LG_NAME[lg])}</h2>${boardHtml}</section>
       ${splitsCard(S, lg, mine)}
       <section class="wxd-card" aria-label="League trends"><h2 class="sc label">League trends</h2>${T.trends ? leagueTrends(T, lg) : '<p class="muted">The records are worked out at about 4:20 AM and 12:20 PM. Check back after the next run.</p>'}</section>
       ${window.BDBetCalc ? window.BDBetCalc.html() : ''}
-      ${T.teams && Object.keys(T.teams).length ? `<section class="wxd-card" aria-label="Team trends"><h2 class="sc label">Team trends</h2><p class="muted">Tap a team for home and road, favorite and underdog splits and its last games. ATS = against the spread; cover = average points past the spread.</p><div id="sdt">${teamList(T, lg)}</div></section>` : ''}
+      ${T.teams && Object.keys(T.teams).length ? `<section class="wxd-card" aria-label="Team trends"><h2 class="sc label">Team trends</h2><p class="muted">${mlLeague(lg) ? 'Tap a team for its record as favorite and underdog, overs and unders, and its last games.' : 'Tap a team for home and road, favorite and underdog splits and its last games. ATS = against the spread; cover = average points past the spread.'}</p><div id="sdt">${teamList(T, lg)}</div></section>` : ''}
       <p class="wxd-src">Lines: ${esc((games || []).find((g) => g.L && g.L.book)?.L.book || 'DraftKings')} via ESPN.${T.window ? ` Records: every finished game against its closing line, ${esc(T.window)}.` : ''} ${updated}
       ${T.pi ? `${PI_NAME[T.pi]}: ESPN’s power rating, points better than an average team on a neutral field; ${T.hfa} points added for home field.` : ''} For information, not betting advice.</p>`;
   }
@@ -408,7 +422,7 @@
   function compare(T, lg, us, them, usHome, usFav) {
     const a = T.teams && T.teams[us.id], b = T.teams && T.teams[them.id];
     if (!a && !b) return '';
-    const mlb = lg === 'mlb';
+    const mlb = mlLeague(lg);
     const cell = (t, f) => (t ? f(t) : '—');
     const p = (r) => (r && r[0] + r[1] ? `${rec(r)} <span class="muted">${pct(r)}%</span>` : '—');
     const rows = [['Record', (t) => rec(t.su)]];
@@ -504,14 +518,14 @@
     const L = sum ? lineOf((sum.pickcenter || [])[0]) : null;
     const parts = [];
     if (L) {
-      const rows = lineRows(L, hAb, aAb, lg === 'mlb');
+      const rows = lineRows(L, hAb, aAb, lg);
       const pred = sum.predictor;
       if (pred && pred.homeTeam && pred.awayTeam && pred.homeTeam.gameProjection) rows.push(['ESPN predictor', `${esc(aAb)} ${Math.round(+pred.awayTeam.gameProjection)}% · ${esc(hAb)} ${Math.round(+pred.homeTeam.gameProjection)}% to win`]);
       const pv = powerView(T, L, home ? id : (them.team || {}).id, home ? (them.team || {}).id : id, hAb, aAb, c.neutralSite);
       if (pv) rows.push([PI_NAME[T.pi], pv]);
       parts.push(`<h3 class="sd-h">The line${L.book ? ` <span class="muted">· ${esc(L.book)}</span>` : ''}</h3>${factTable(rows)}`);
     } else if (!far && !live) parts.push('<p class="muted">No line posted yet.</p>');
-    const usFav = L ? (lg === 'mlb' ? (L.hm !== null && L.am !== null ? (home ? L.hm < L.am : L.am < L.hm) : null) : L.sp === null || L.sp === 0 ? null : home ? L.sp < 0 : L.sp > 0) : null;
+    const usFav = L ? (mlLeague(lg) ? (L.hm !== null && L.am !== null ? (home ? L.hm < L.am : L.am < L.hm) : null) : L.sp === null || L.sp === 0 ? null : home ? L.sp < 0 : L.sp > 0) : null;
     const themTeam = { id: (them.team || {}).id, team: them.team };
     const cmp = compare(T, lg, { id, team: us.team || team }, themTeam, home, usFav);
     if (cmp) parts.push(`<h3 class="sd-h">Betting trends</h3>${cmp}`);

@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 BASE = "https://www.scoresandodds.com"
-LEAGUES = ["nfl", "ncaaf", "nba", "ncaab", "mlb"]
+LEAGUES = ["nfl", "ncaaf", "nba", "ncaab", "nhl", "mlb"]
 UA = {"User-Agent": "Mozilla/5.0 (compatible; BarnabaDaily/1.0; personal news app)"}
 
 CARD = re.compile(r'<div class="trend-card consensus consensus-table-(spread|total|moneyline)--\d+')

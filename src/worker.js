@@ -112,7 +112,7 @@ async function route(request, env, url, ctx) {
   // Passed through as stored, without parsing, to stay inside the CPU limit.
   if (path === '/api/sports/trends' && method === 'GET') {
     const lg = url.searchParams.get('league') || '';
-    if (!['nfl', 'ncaaf', 'nba', 'ncaab', 'mlb'].includes(lg)) return json({ error: 'unknown_league' }, 400);
+    if (!['nfl', 'ncaaf', 'nba', 'ncaab', 'nhl', 'mlb'].includes(lg)) return json({ error: 'unknown_league' }, 400);
     const body = await env.CACHE.get(`trends:${lg}`);
     return new Response(body || '{}', { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'max-age=600' } });
   }

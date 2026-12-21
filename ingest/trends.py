@@ -3,7 +3,7 @@
 ESPN's past scoreboards give final scores but no betting lines, so for each finished game this job asks ESPN's
 public odds service for the game's closing line (DraftKings), then works out who covered and whether the game went
 over. Results are kept in a small cache between runs (GitHub's actions/cache), so after the first run each day only
-needs the newest games. One compact summary per league goes to KV (key trends:<league>), five writes a run.
+needs the newest games. One compact summary per league goes to KV (key trends:<league>), one write per league a run.
 
 Free: ESPN's public JSON needs no key. Usage: python ingest/trends.py [--dry-run] [--league nfl]
 """
@@ -25,7 +25,7 @@ CORE = "https://sports.core.api.espn.com/v2/sports"
 UA = {"User-Agent": "BarnabaDaily/1.0 (personal news app)"}
 CACHE_FILE = os.path.join(os.path.dirname(__file__), "..", ".cache", "trends-cache.json")
 
-# days: how far back to look for basketball and baseball (football always takes the whole season, week by week).
+# days: how far back to look for basketball, hockey and baseball (football always takes the whole season, week by week).
 # hfa: home edge in points added to the power index gap (the indexes are for a neutral field).
 # min: the fewest games a team needs before it shows up in the best/worst lists.
 LEAGUES = {
@@ -36,10 +36,14 @@ LEAGUES = {
                 extra="&limit=300", days=80),
     "ncaab": dict(site="basketball/mens-college-basketball", core="basketball/leagues/mens-college-basketball",
                   sport="basketball", pi="bpi", hfa=3.0, min=6, extra="&groups=50&limit=300", days=35),
+    # Hockey, like baseball, is bet on the moneyline; the puck line is always 1.5 goals.
+    "nhl": dict(site="hockey/nhl", core="hockey/leagues/nhl", sport="hockey", pi=None, hfa=0, min=10,
+                extra="&limit=300", days=60),
     "mlb": dict(site="baseball/mlb", core="baseball/leagues/mlb", sport="baseball", pi=None, hfa=0, min=15,
                 extra="&limit=300", days=60),
 }
-# Favorite size buckets, in points (runs for baseball use the moneyline instead, so no buckets).
+# Favorite size buckets, in points (baseball and hockey use the moneyline instead, so no buckets).
+MONEYLINE_SPORTS = ("baseball", "hockey")
 BUCKETS = {"football": [(0, 3), (3.5, 7), (7.5, 13.5), (14, 99)], "basketball": [(0, 4.5), (5, 9.5), (10, 99)]}
 
 session = requests.Session()
@@ -227,7 +231,7 @@ def power_index(lg: dict, year) -> dict:
 
 
 def summarize(key: str, lg: dict, games: list[dict], teams: dict, pi: dict, label: str) -> dict:
-    baseball = lg["sport"] == "baseball"
+    baseball = lg["sport"] in MONEYLINE_SPORTS  # favorite by the moneyline; run line or puck line of 1.5
     T = {}
 
     def team(tid):
@@ -245,7 +249,7 @@ def summarize(key: str, lg: dict, games: list[dict], teams: dict, pi: dict, labe
         hm, am = g.get("hm"), g.get("am")
         if not g["n"]:
             L["hsu"][0 if hs > as_ else 1 if hs < as_ else 2] += 1
-        # Who was favored: the spread (football, basketball) or the moneyline (baseball).
+        # Who was favored: the spread (football, basketball) or the moneyline (baseball, hockey).
         fav = None
         if baseball and hm is not None and am is not None and hm != am:
             fav = "h" if hm < am else "a"
@@ -266,7 +270,7 @@ def summarize(key: str, lg: dict, games: list[dict], teams: dict, pi: dict, labe
                 for i, (lo, hi) in enumerate(BUCKETS.get(lg["sport"], [])):
                     if lo <= size <= hi:
                         L["bk"][i][0 if fc > 0 else 1 if fc < 0 else 2] += 1
-            if baseball and fav:  # run line: did the favorite win by 2 or more?
+            if baseball and fav:  # run line or puck line: did the favorite win by 2 or more?
                 fm = (hs - as_) if fav == "h" else (as_ - hs)
                 L["rl"][0 if fm >= 2 else 1] += 1
         ou = None

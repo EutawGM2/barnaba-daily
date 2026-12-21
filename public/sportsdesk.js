@@ -2,7 +2,8 @@
 // Game Day: the next game for every NFL and MLB team on the watchlists (Ravens, Orioles), from ESPN's team schedule
 // and game preview (line, matchup predictor, injuries, leaders, standings), plus the stadium forecast.
 // Betting: this week's board for each league (open and current lines, the move, moneyline odds, power ratings) and
-// records against the spread and over/under for every team, worked out twice a day by ingest/trends.py, and the
+// records against the spread and over/under for every team, worked out twice a day by ingest/trends.py, betting
+// splits (share of bets and money on each side) read hourly by ingest/splits.py, and the
 // payout, parlay and odds-converter tools in betcalc.js.
 // Weather: the stadium and golf forecasts in wxsports.js (it began on the Weather tab).
 (() => {
@@ -53,6 +54,7 @@
     return p;
   }
   const trendsFor = (lg) => cached(`/api/sports/trends?league=${lg}`, 10).catch(() => ({}));
+  const splitsAll = () => cached('/api/sports/splits', 10).catch(() => ({}));
 
   // One game's line, from a scoreboard's odds[0] or a preview's pickcenter[0] (they share a shape).
   // Spreads are for the home side: −3 means the home team gives 3.
@@ -187,6 +189,73 @@
     return `<article class="sd-game">${head}${factTable(rows)}${tr ? `<ul class="sd-trend">${tr}</ul>` : ''}</article>`;
   }
 
+  // ======================================================================== betting splits
+  // Share of bets and share of money on each side (ingest/splits.py). Shares are stored for the away side
+  // (spread, moneyline) or the over (total). When one side's share of the money runs 10+ points ahead of its
+  // share of the bets, fewer but bigger bets are on it: the usual sign of sharp money. Under half the bets but
+  // over half the money is a true sharp-versus-public split.
+  const SPLIT_GAP = 10, PUBLIC = 70;
+  function splitRead(r, sides) {
+    if (!r || r.bets == null || r.money == null) return null;
+    const gap = r.money - r.bets;
+    const i = gap >= 0 ? 0 : 1; // the side the money leans to
+    const bets = i ? 100 - r.bets : r.bets, money = i ? 100 - r.money : r.money;
+    const pub = r.bets >= PUBLIC ? 0 : r.bets <= 100 - PUBLIC ? 1 : null;
+    return { side: sides[i], bets, money, gap: Math.abs(gap), sharp: Math.abs(gap) >= SPLIT_GAP, vs: Math.abs(gap) >= SPLIT_GAP && bets < 50 && money > 50,
+      pub: pub === null ? null : sides[pub], pubBets: pub === null ? null : pub ? 100 - r.bets : r.bets };
+  }
+  function splitSides(g, k) {
+    const r = g[k] || {};
+    if (r.sides && r.sides.length === 2) return r.sides.map((x) => x.replace(/\(\s*[ou]?([+-]?[\d.]+)\s*\)/, '$1'));
+    return k === 'tot' ? ['Over', 'Under'] : [g.aa || g.a, g.ha || g.h];
+  }
+  function splitBar(a, label) {
+    return `<span class="sp-bar" role="img" aria-label="${label}: ${a}% and ${100 - a}%"><i style="width:${a}%"></i></span>`;
+  }
+  function splitRow(g, k, name) {
+    const r = g[k];
+    if (!r) return '';
+    const sides = splitSides(g, k);
+    const rd = k === 'ml' ? null : splitRead(r, sides);
+    const tag = rd && rd.vs ? ' <span class="sd-move">Sharp vs. public</span>' : rd && rd.sharp ? ' <span class="sp-lean">Money lean</span>' : '';
+    return `<div class="sp-row${rd && rd.sharp ? ' sp-hot' : ''}">
+      <div class="sp-h"><b>${name}</b>${tag}</div>
+      <div class="sp-sides"><span>${esc(sides[0])}</span><span>${esc(sides[1])}</span></div>
+      <div class="sp-line"><span class="sp-k">Bets</span><span class="sp-n">${r.bets}%</span>${splitBar(r.bets, 'Bets')}<span class="sp-n">${100 - r.bets}%</span></div>
+      <div class="sp-line"><span class="sp-k">Money</span><span class="sp-n">${r.money}%</span>${splitBar(r.money, 'Money')}<span class="sp-n">${100 - r.money}%</span></div>
+      ${rd && rd.sharp ? `<p class="sp-why">${esc(rd.side)}: ${rd.bets}% of bets but ${rd.money}% of the money.</p>` : ''}
+    </div>`;
+  }
+  function splitsCard(S, lg, mine) {
+    const list = (((S || {}).leagues || {})[lg]) || null;
+    const head = `<h2 class="sc label">Betting splits · ${esc(LG_NAME[lg])}</h2>`;
+    if (!list) return `<section class="wxd-card" aria-label="Betting splits">${head}<p class="muted">The splits are read every hour from 9 AM to midnight. Check back after the next run.</p></section>`;
+    const cut = Date.now() - 4 * 36e5;
+    const games = list.filter((g) => !g.t || Date.parse(g.t) >= cut);
+    if (!games.length) return `<section class="wxd-card" aria-label="Betting splits">${head}<p class="muted">${lg === 'mlb' ? 'No games on the board. Opening Day is in late March.' : 'No upcoming games with splits right now.'}</p></section>`;
+    const isMine = (g) => [g.a, g.h].some((n) => mine.some((m) => m.includes(String(n).toLowerCase())));
+    const hot = (g) => ['sp', 'tot'].map((k) => splitRead(g[k], splitSides(g, k))).filter(Boolean);
+    const score = (g) => (hot(g).some((r) => r.vs) ? 2 : hot(g).some((r) => r.sharp) ? 1 : 0);
+    const vs = games.filter((g) => score(g) === 2);
+    const order = [...games].sort((a, b) => isMine(b) - isMine(a) || score(b) - score(a) || String(a.t).localeCompare(String(b.t)));
+    const show = order.slice(0, splitsAllShown ? 999 : 12);
+    const card = (g) => {
+      const pub = hot(g).find((r) => r.pub); // the spread first, then the total
+      return `<details class="sp-game"${score(g) === 2 || isMine(g) ? ' open' : ''}><summary><span class="sp-t">${isMine(g) ? '★ ' : ''}${esc(g.a)} at ${esc(g.h)}</span>
+        <span class="wxs-meta">${g.t ? esc(etWhen(g.t)) : ''}${score(g) === 2 ? ' · <span class="sd-move">Sharp vs. public</span>' : score(g) ? ' · <span class="sp-lean">Money lean</span>' : ''}${pub ? ` · Public on ${esc(pub.pub)} (${pub.pubBets}%)` : ''}</span></summary>
+        ${splitRow(g, 'sp', 'Spread')}${splitRow(g, 'tot', 'Total')}${splitRow(g, 'ml', 'Moneyline')}
+        <p class="wxd-src"><a href="${esc(g.url)}" target="_blank" rel="noopener">Full game splits ›</a></p></details>`;
+    };
+    const upd = S.updated ? ` Updated ${new Date(S.updated.replace(/Z$/, ':00Z')).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET.` : '';
+    return `<section class="wxd-card" aria-label="Betting splits">${head}
+      <p class="muted">Bets is the share of tickets on each side; Money is the share of dollars. When a side’s money runs ${SPLIT_GAP}+ points ahead of its bets, bigger bettors (often sharps) are on it. <b>Sharp vs. public</b> means that side has under half the bets but over half the money. Only the spread and total are flagged, since favorites draw bigger moneyline bets anyway.</p>
+      ${vs.length ? `<p class="sd-note"><span class="sd-move">${vs.length} sharp vs. public</span> ${vs.slice(0, 6).map((g) => `${esc(g.aa || g.a)}–${esc(g.ha || g.h)}`).join(', ')}${vs.length > 6 ? '…' : ''}</p>` : ''}
+      <div id="sps">${show.map(card).join('')}</div>
+      ${games.length > show.length ? `<button type="button" class="btn" data-sp-all>Show all ${games.length} games</button>` : ''}
+      <p class="wxd-src">Splits: ScoresAndOdds public consensus.${upd} Shares come from the books that report them, not every bet placed. For information, not betting advice.</p></section>`;
+  }
+  let splitsAllShown = false, lastS = null;
+
   // ======================================================================== league and team trends
   function bar(p) {
     if (p === null) return '';
@@ -260,13 +329,14 @@
     const sub = A().sportsSub('betting');
     const chips = `<nav class="sb-leagues" aria-label="Leagues">${LEAGUES.map(([k, n]) => `<a href="#sports/betting/${k}"${k === lg ? ' aria-current="page"' : ''}>${esc(n)}</a>`).join('')}</nav>`;
     if (force) memo.clear();
-    if (!lastT || lastT.lg !== lg) { showAll = false; filter = ''; sortBy = lg === 'mlb' ? 'over' : 'ats'; }
+    if (!lastT || lastT.lg !== lg) { splitsAllShown = false; showAll = false; filter = ''; sortBy = lg === 'mlb' ? 'over' : 'ats'; }
     view.innerHTML = `${sub}${chips}<div id="sdb"><div class="skeleton"><div style="height:160px"></div><div style="height:300px"></div></div></div>`;
     view.querySelector('.sb-leagues [aria-current]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-    const [T, games, mine] = await Promise.all([trendsFor(lg), board(lg).catch(() => null), A().myTeams()]);
+    const [T, games, mine, S] = await Promise.all([trendsFor(lg), board(lg).catch(() => null), A().myTeams(), splitsAll()]);
     const el = document.getElementById('sdb');
     if (!el || location.hash !== `#sports/betting/${lg}` && location.hash !== '#sports/betting') return;
     lastT = { lg, T };
+    lastS = { S, lg, mine };
     const isMine = (g) => [g.h.name, g.a.name].some((n) => mine.includes(String(n).toLowerCase()));
     let boardHtml;
     if (!games) boardHtml = '<p class="muted">Couldn’t reach the scoreboard. Pull down to try again.</p>';
@@ -282,6 +352,7 @@
     }
     const updated = T.updated ? `Records updated ${new Date(T.updated.replace(/Z$/, ':00Z')).toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' })} ET.` : '';
     el.innerHTML = `<section class="wxd-card" aria-label="The board"><h2 class="sc label">The board · ${esc(LG_NAME[lg])}</h2>${boardHtml}</section>
+      ${splitsCard(S, lg, mine)}
       <section class="wxd-card" aria-label="League trends"><h2 class="sc label">League trends</h2>${T.trends ? leagueTrends(T, lg) : '<p class="muted">The records are worked out at about 4:20 AM and 12:20 PM. Check back after the next run.</p>'}</section>
       ${window.BDBetCalc ? window.BDBetCalc.html() : ''}
       ${T.teams && Object.keys(T.teams).length ? `<section class="wxd-card" aria-label="Team trends"><h2 class="sc label">Team trends</h2><p class="muted">Tap a team for home and road, favorite and underdog splits and its last games. ATS = against the spread; cover = average points past the spread.</p><div id="sdt">${teamList(T, lg)}</div></section>` : ''}
@@ -506,7 +577,14 @@
   document.addEventListener('click', (e) => {
     const s = e.target.closest('[data-sd-sort]');
     if (s) { sortBy = s.dataset.sdSort; redrawTeams(true); return; }
-    if (e.target.closest('[data-sd-all]')) { showAll = true; redrawTeams(false); }
+    if (e.target.closest('[data-sd-all]')) { showAll = true; redrawTeams(false); return; }
+    const sp = e.target.closest('[data-sp-all]');
+    if (sp && lastS) {
+      splitsAllShown = true;
+      const tmp = document.createElement('div');
+      tmp.innerHTML = splitsCard(lastS.S, lastS.lg, lastS.mine);
+      sp.closest('section').replaceWith(tmp.firstElementChild);
+    }
   });
   document.addEventListener('input', (e) => {
     const f = e.target.closest('[data-sd-find]');

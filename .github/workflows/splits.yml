@@ -1,0 +1,31 @@
+name: Betting splits
+
+# The share of bets and money on each side of each game, for Sports Desk → Betting. The Worker starts it every
+# hour from 9 AM to midnight in New York (src/live.js); GitHub's own schedule below is a slower backup.
+on:
+  schedule:
+    - cron: "50 14,18,22,2 * * *"
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ["ingest/splits.py", ".github/workflows/splits.yml"]
+
+concurrency: splits
+
+jobs:
+  splits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ingest/requirements.txt
+      - run: pip install -r ingest/requirements.txt
+      # On a test branch, only show what it finds; on main, save it.
+      - run: python -u ingest/splits.py ${{ github.event_name == 'push' && '--dry-run' || '' }}

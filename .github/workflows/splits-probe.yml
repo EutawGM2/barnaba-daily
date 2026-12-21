@@ -9,25 +9,11 @@ jobs:
     steps:
       - run: |
           UA="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148"
-          p() { echo "=== $1"; curl -sS -m 25 -A "$UA" -L -o /tmp/o -w "HTTP %{http_code} %{size_download}B\n" "$1"; head -c ${2:-1500} /tmp/o | tr -d '\000'; echo; }
-          p "https://api.actionnetwork.com/web/v1/scoreboard/nfl?period=game&bookIds=15,30,68" 200
-          python3 - <<'PY'
-          import json
-          d=json.load(open('/tmp/o'))
-          g=d.get('games',[])
-          print(len(g),'games')
-          for x in g[:2]:
-              print([t.get('full_name') for t in x.get('teams',[])])
-              for o in x.get('odds',[])[:3]:
-                  print({k:v for k,v in o.items() if 'public' in k or 'money' in k or k in('book_id','type','spread_home','total')})
-          PY
-          p "https://api.actionnetwork.com/web/v1/scoreboard/nba?period=game&bookIds=15" 300
-          p "https://api.actionnetwork.com/web/v1/scoreboard/ncaab?period=game&bookIds=15" 300
-          p "https://data.vsin.com/betting-splits/?bookid=dk&view=nfl" 300
-          python3 -c "import re;s=open('/tmp/o',errors='ignore').read();print(len(s));i=s.find('%');print(re.sub(r'\s+',' ',s[i-800:i+800]))"
-          p "https://data.vsin.com/nfl/betting-splits/" 300
-          p "https://www.covers.com/sport/football/nfl/consensus" 300
-          p "https://www.sportsbettingdime.com/nfl/public-betting-trends/" 300
-          python3 -c "import re;s=open('/tmp/o',errors='ignore').read();print(len(s), s.count('%'));i=s.find('Bets');print(re.sub(r'\s+',' ',s[i-300:i+900]))"
-          p "https://www.scoresandodds.com/nfl/consensus-picks" 300
-          python3 -c "import re;s=open('/tmp/o',errors='ignore').read();print(len(s), s.count('%'));i=s.find('% of');print(re.sub(r'\s+',' ',s[i-500:i+900]))"
+          p() { echo "=== $1"; curl -sS -m 25 -A "$UA" -L -o /tmp/o -w "HTTP %{http_code} %{size_download}B\n" "$1"; head -c ${2:-300} /tmp/o | tr -d '\000'; echo; }
+          for lg in nfl ncaaf nba ncaab mlb; do
+            p "https://www.scoresandodds.com/$lg/consensus-picks" 0
+            echo "BEGIN64 $lg"; gzip -9c /tmp/o | base64 -w0; echo; echo "END64"
+          done
+          p "https://api.actionnetwork.com/web/v2/scoreboard/nfl?bookIds=15,30&date=20261221&periods=event"
+          p "https://api.actionnetwork.com/web/v1/scoreboard/nfl?bookIds=15&date=20261221"
+          p "https://api.actionnetwork.com/web/v1/games?sport=nfl"

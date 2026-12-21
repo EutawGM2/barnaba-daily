@@ -1011,6 +1011,23 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .civic .events .ev.bill { display: block; }
 .civic .events .ev-t { width: 6.6em; }
 
+/* Markets → Index Board: sector heatmap */
+.sec-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin: 8px 0 6px; }
+.sec-t { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: 72px; padding: 7px 8px;
+  border: 0; border-radius: 4px; background: var(--slot); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.sec-t .sec-n { font: 600 calc(12px * var(--fs)) var(--body); line-height: 1.15; }
+.sec-t b { font: 700 calc(17px * var(--fs)) var(--body); font-variant-numeric: tabular-nums; }
+.sec-t small { font-size: calc(10px * var(--fs)); letter-spacing: .05em; opacity: .75; }
+.sec-t.hot { color: var(--paper); }
+.sec-t.on { outline: 2px solid var(--ink); outline-offset: -2px; }
+.sec-key { display: flex; align-items: center; gap: 6px; font-size: calc(10px * var(--fs)); color: var(--muted); font-variant-numeric: tabular-nums; }
+.sec-key i { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(to left, var(--slot), var(--down)); }
+.sec-key i.u { background: linear-gradient(to right, var(--slot), var(--up)); }
+.sec-more { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--hair); font-size: calc(14px * var(--fs)); }
+.sec-more p { margin: 0 0 6px; }
+@media (forced-colors: active) { .sec-t { border: 1px solid CanvasText; } }
+.sec-t.sec-bench { background: none; border: 1px dashed var(--muted); cursor: default; }
+
 /* Sports Desk → Betting → Betting tools (betcalc.js) */
 .bc .seg { margin-top: 2px; }
 .bc-grid label.bc-wide { grid-column: 1 / -1; }

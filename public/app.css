@@ -1002,3 +1002,20 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .cb i { position: absolute; bottom: 0; left: 0; right: 0; }
 .cb-g { background: var(--desk, var(--accent)); opacity: .85; }
 .cb-c { background: var(--ink); opacity: .8; }
+
+/* Sports Desk → Betting → Betting tools (betcalc.js) */
+.bc .seg { margin-top: 2px; }
+.bc-grid label.bc-wide { grid-column: 1 / -1; }
+.bc-grid label:nth-child(4) { grid-column: auto; }
+.bc-legs { margin-top: 10px; border-top: 1px solid var(--hair); }
+.bc-leg { display: grid; grid-template-columns: 3.6em minmax(0, 1fr) 4.2em 44px; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--hair); }
+.bc-leg input { min-height: 44px; width: 100%; padding: 0 10px; font: calc(16px * var(--fs)) var(--body); color: var(--ink); background: var(--paper); border: 1px solid var(--ink); border-radius: 0; font-variant-numeric: tabular-nums; }
+.bc-n { font: 600 calc(12px * var(--fs)) var(--body); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.bc-ld { text-align: right; font-size: calc(13px * var(--fs)); color: var(--muted); font-variant-numeric: tabular-nums; }
+.bc-x { width: 44px; height: 44px; border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; }
+.bc-add { margin-top: 10px; }
+.calc-out.bc-four { grid-template-columns: repeat(2, 1fr); row-gap: 12px; }
+.bc .calc-out p { grid-column: 1 / -1; margin: 0; text-align: left; }
+.bc-err { color: var(--accent); font-size: calc(13px * var(--fs)); }
+.bc-sub { color: var(--muted); font-size: calc(12px * var(--fs)); line-height: 1.4; }
+.bc .calc-out b.up { color: var(--up); }

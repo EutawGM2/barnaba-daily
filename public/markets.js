@@ -13,6 +13,8 @@
   let data = null, loadedAt = 0;
   let range = '1y';         // Holdings chart range
   let openRow = null;       // Index Board row showing its year chart
+  let secPeriod = 'd1';     // Sector heatmap: d1, w1, m1, ytd or y1
+  let secOpen = null;       // Sector heatmap: the tile tapped for its details
   let earnView = null;      // Earnings: this, next or last week (first visit: this week, or last week's results if this week has none)
   let earnFilter = 'all';   // Earnings: all, industry, funds
   let look = null;          // Tools: the ticker being looked up { symbol, range, res }
@@ -236,6 +238,57 @@
     </li>`;
   }
 
+  // ---------------------------------------------------------------- sector heatmap
+  // One tile per S&P 500 sector, best to worst, shaded green (up) or red (down) by how big the move is.
+  // "Today" uses the live strip's prices (every 15 min) when they're newer than the markets job's.
+  const SEC_PERIODS = [['d1', 'Today', 2], ['w1', 'Week', 4], ['m1', 'Month', 7], ['ytd', 'YTD', 20], ['y1', 'Year', 25]];
+  function sectorRet(q, p) {
+    if (p === 'd1') {
+      const l = ((A().store.get('bd-live', null) || {}).markets || {}).sectors || [];
+      const lq = l.find((x) => x.symbol === q.symbol);
+      if (lq && lq.pct !== null && lq.pct !== undefined && (!q.at || (lq.at || 0) >= q.at)) return lq.pct;
+    }
+    return (q.ret || {})[p] ?? null;
+  }
+  function sectorsHtml(list) {
+    const all = list || [];
+    const secs = all.filter((q) => q.symbol !== 'SPY');
+    if (!secs.length) return '';
+    const [, label, cap] = SEC_PERIODS.find(([k]) => k === secPeriod) || SEC_PERIODS[0];
+    const spy = all.find((q) => q.symbol === 'SPY');
+    const bench = spy ? sectorRet(spy, secPeriod) : null;
+    const rows = secs.map((q) => ({ q, v: sectorRet(q, secPeriod) }))
+      .sort((a, b) => (b.v ?? -1e9) - (a.v ?? -1e9));
+    const tile = ({ q, v }) => {
+      // Shade: a gray middle for flat, then stronger green or red up to the period's "big move" size.
+      const k = v === null ? 0 : Math.min(1, Math.abs(v) / cap);
+      const mix = v === null || Math.abs(v) < cap * 0.04 ? 0 : Math.round(14 + 70 * k);
+      const bg = mix ? `background:color-mix(in srgb, var(--${v >= 0 ? 'up' : 'down'}) ${mix}%, var(--paper))` : '';
+      const beat = bench !== null && v !== null ? (v >= bench ? 'beat' : 'lag') : '';
+      return `<button type="button" class="sec-t${mix >= 50 ? ' hot' : ''}${mix ? '' : ' flat'}${secOpen === q.symbol ? ' on' : ''}" style="${bg}"
+        data-mk-sec="${esc(q.symbol)}" aria-label="${esc(q.short)}, ${v === null ? 'no data' : `${v >= 0 ? 'up' : 'down'} ${Math.abs(v).toFixed(1)} percent`}${beat ? `, ${beat === 'beat' ? 'ahead of' : 'behind'} the S&amp;P 500` : ''}">
+        <span class="sec-n">${esc(q.short)}</span>
+        <b>${v === null ? '–' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(secPeriod === 'd1' ? 2 : 1)}%`}</b>
+        <small>${esc(q.symbol)}</small></button>`;
+    };
+    const open = secOpen && secs.find((q) => q.symbol === secOpen);
+    const detail = open ? `<div class="sec-more">
+        <p><b>${esc(open.short)} (${esc(open.symbol)})</b> ${esc(open.what || '')}</p>
+        <div class="mk-rets sec-rets">${SEC_PERIODS.map(([k, n]) => `<div><small>${n}</small>${pct(sectorRet(open, k), k === 'd1' ? 2 : 1)}</div>`).join('')}</div>
+        <p class="bo-src"><a href="#markets/tools" data-mk-pick="${esc(open.symbol)}">${esc(open.symbol)} chart in Tools →</a></p>
+      </div>` : '';
+    const up = rows.filter((r) => r.v !== null && r.v > 0).length;
+    return `<section class="section mk-sec"><h2 class="sc label">Sector Heatmap</h2>
+      <div class="seg mk-seg" role="group" aria-label="Heatmap period">${SEC_PERIODS.map(([k, n]) => `<button type="button" data-mk-secp="${k}" aria-pressed="${k === secPeriod}">${n}</button>`).join('')}</div>
+      <p class="mk-cap muted">${label === 'Today' ? 'Today' : `Over the ${label === 'YTD' ? 'year so far' : `last ${label.toLowerCase()}`}`}: ${up} of ${rows.length} sectors up${bench !== null ? `; the S&amp;P 500 ${pct(bench, secPeriod === 'd1' ? 2 : 1)}` : ''}. Best to worst. Tap a tile for what's in it.</p>
+      <div class="sec-grid">${rows.map(tile).join('')}${spy && rows.length % 3 ? `<div class="sec-t sec-bench"><span class="sec-n">Whole S&amp;P 500</span>
+        <b>${bench === null ? '–' : `${bench >= 0 ? '+' : '−'}${Math.abs(bench).toFixed(secPeriod === 'd1' ? 2 : 1)}%`}</b><small>SPY</small></div>` : ''}</div>
+      <div class="sec-key" aria-hidden="true"><span>−${cap}%</span><i></i><span>0</span><i class="u"></i><span>+${cap}%</span></div>
+      ${detail}
+      <p class="bo-src">Each sector is its SPDR fund (XLK, XLF and so on) from Yahoo Finance.</p>
+    </section>`;
+  }
+
   function fearGreedHtml(f) {
     if (!f) return '';
     const ang = (v) => Math.PI * (1 - v / 100);
@@ -300,7 +353,7 @@
       <div class="mk-fut">${mk.futures.map((q) => `<div><small>${esc(q.name)}</small><b>${esc(price(q.price))}</b>${pct(q.pct, 2)}</div>`).join('')}</div></section>` : '';
     return `${sub('board')}
       <p class="mk-hint">Small charts show today when the market's open, otherwise the last 3 months. Tap any line for its year chart and returns.</p>
-      ${group('us', 'US Indexes')}${fut}${group('intl', 'World Indexes')}${group('other', 'Rates, Commodities &amp; More')}
+      ${group('us', 'US Indexes')}${fut}${sectorsHtml(d.sectors)}${group('intl', 'World Indexes')}${group('other', 'Rates, Commodities &amp; More')}
       ${ratesHtml(d.rates)}${fearGreedHtml(d.fear_greed)}
       <p class="bo-src">Prices from Yahoo Finance, refreshed every 15 minutes. Edit the index list in Settings → Watchlists.</p>
       ${updated(d)}`;
@@ -558,6 +611,10 @@
     if (rg) { range = rg.dataset.mkRange; paint(); return; }
     const row = t.closest('[data-mk-row]');
     if (row) { openRow = openRow === row.dataset.mkRow ? null : row.dataset.mkRow; paint(); return; }
+    const sp = t.closest('[data-mk-secp]');
+    if (sp) { secPeriod = sp.dataset.mkSecp; paint(); return; }
+    const sc = t.closest('[data-mk-sec]');
+    if (sc) { secOpen = secOpen === sc.dataset.mkSec ? null : sc.dataset.mkSec; paint(); return; }
     const ev = t.closest('[data-mk-earn]');
     if (ev) { earnView = ev.dataset.mkEarn; paint(); return; }
     const ef = t.closest('[data-mk-efilter]');

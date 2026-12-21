@@ -52,6 +52,7 @@ jobs:
               upcoming: [(.games // [])[] | select(.state == "pre") | "\(.name) \(.detail) spread=\(.spread) open=\(.openSpread) total=\(.total) open=\(.openTotal)"][0:6],
               indexes: [(.indexes // [])[] | "\(.name) \(.price) \(.pct)"], futures: [(.futures // [])[] | .name],
               holdings: [(.holdings // [])[] | "\(.name) \(.price)"],
+              sectors: [(.sectors // [])[] | "\(.symbol) \(.pct)"],
               colors: [(.games // [])[] | "\(.away.abbr // .away.name) \(.away.color) / \(.home.abbr // .home.name) \(.home.color)"][0:4],
               sparks: [((.indexes // []) + (.holdings // []))[] | "\(.name) points=\((.spark // []) | length) prev=\(.prev)"][0:6]}' "$part.json" > s.txt || head -c 500 "$part.json" > s.txt
             echo "::notice title=Live $part::$(cat s.txt | sed 's/%/%25/g')"

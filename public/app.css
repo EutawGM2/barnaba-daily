@@ -1046,3 +1046,24 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .bc-err { color: var(--accent); font-size: calc(13px * var(--fs)); }
 .bc-sub { color: var(--muted); font-size: calc(12px * var(--fs)); line-height: 1.4; }
 .bc .calc-out b.up { color: var(--up); }
+
+/* Sports Desk → Betting splits */
+.sp-game { border-bottom: 1px solid var(--hair); }
+.sp-game:last-of-type { border-bottom: 0; }
+.sp-game summary { list-style: none; padding: 10px 0; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.sp-game summary::-webkit-details-marker { display: none; }
+.sp-t { font: 700 calc(17px * var(--fs)) var(--display); }
+.sp-game[open] summary { padding-bottom: 4px; }
+.sp-row { padding: 6px 0 8px; font-size: calc(14px * var(--fs)); }
+.sp-row + .sp-row { border-top: 1px dotted var(--hair); }
+.sp-h { margin-bottom: 2px; }
+.sp-sides { display: flex; justify-content: space-between; color: var(--muted); font-size: calc(13px * var(--fs)); padding: 0 2.6em 0 4.4em; }
+.sp-line { display: grid; grid-template-columns: 3.6em 2.6em minmax(0, 1fr) 2.6em; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.sp-k { font: 600 calc(11px * var(--fs)) var(--body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.sp-n:last-child { text-align: right; }
+.sp-bar { position: relative; height: 8px; background: var(--slot); border-radius: 4px; overflow: hidden; }
+.sp-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink); opacity: .7; }
+.sp-bar::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--paper); }
+.sp-lean { display: inline-block; font: 600 calc(11px * var(--fs)) var(--body); letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+  border: 1px solid var(--hair); border-radius: 999px; padding: 0 7px; }
+.sp-why { margin: 4px 0 0; color: var(--muted); font-size: calc(13px * var(--fs)); }

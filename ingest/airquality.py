@@ -1,13 +1,10 @@
-"""Air-quality forecasts for the Weather tab's Allergy & Air outlook.
+"""Air-quality forecasts for the Weather tab's Air Quality outlook.
 
 Read from AirNow's public reporting-area file (files.airnowtech.org, free, no key). For Metro Baltimore it holds the
 Maryland Department of the Environment's own daily forecast for the next few days, yesterday's reading, and the
 forecaster's discussion. The file covers the whole country (about 1 MB), so the ingest job reads it, keeps the
 Mid-Atlantic areas, and stores a small copy in KV ("air"), only when the forecast has changed. The phone picks the
 area nearest the Weather tab's place.
-
-Pollen isn't here: no free US pollen feed exists, so the phone estimates it from the season and the forecast
-(see public/wxair.js).
 """
 from __future__ import annotations
 

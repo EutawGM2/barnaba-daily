@@ -276,12 +276,6 @@
       aqRow = `<td><span class="lvl lvl-${aqiLevel(aq.us_aqi)}"><i aria-hidden="true"></i>${esc(aq.us_aqi)} · ${esc(aqiWord(aq.us_aqi))}</span></td>
         <td>${parts[0] ? `Mostly ${esc(parts[0][0])}` : ''}</td>`;
     }
-    const pollenRow = (dd) => {
-      const pp = window.BDWxAir && window.BDWxAir.today(dd);
-      if (!pp) return row('Pollen', '<span class="muted">Not available</span>', '');
-      return row('Pollen', `<span class="lvl lvl-${pp.level}"><i aria-hidden="true"></i>${esc(pp.word)}</span>`,
-        pp.top ? `Mostly ${esc(window.BDWxAir.KIND[pp.top].toLowerCase())} · estimate` : 'Out of season · estimate');
-    };
     const row = (k, v, extra = '') => `<tr><th scope="row">${k}</th><td>${v}</td><td>${extra}</td></tr>`;
     const pop = h.precipitation_probability[now] ?? 0;
     const rows = [
@@ -298,7 +292,6 @@
       row('Sun', `Up ${esc(clock(d.sunrise[today]))} · down ${esc(clock(d.sunset[today]))}`,
         `${esc(hm(d.daylight_duration[today]))} of daylight, ${esc(span(dl))} ${dl >= 0 ? 'more' : 'less'} than yesterday`),
       row('Moon', `${esc(mn.phase)} · ${esc(mn.lit)}% lit`, [mn.rise && `Rises ${esc(clock(mn.rise))}`, mn.set && `sets ${esc(clock(mn.set))}`].filter(Boolean).join(', ') || 'Up all day or down all day'),
-      pollenRow(data),
     ];
 
     // Yesterday vs. today

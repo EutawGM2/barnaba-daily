@@ -931,6 +931,9 @@
       <div id="alert-box" class="setting"><h3 class="sc">Line-move alerts</h3><p class="muted">Loading…</p></div>
       ${standalone ? '' : `<div class="setting"><h3 class="sc">Add to Home Screen</h3>
         <p>In Safari, tap the Share button, then “Add to Home Screen”. Barnaba Daily then opens full screen like an app.</p></div>`}
+      <div class="setting"><h3 class="sc">Rolled-up sections</h3>
+        <p style="margin-bottom:10px">Tap a section’s heading on any tab to roll it up, and tap it again to open it. This phone remembers which ones you rolled up.</p>
+        <button class="btn" data-unfold>Open every section</button></div>
       <div class="setting"><h3 class="sc">Refresh stored copies</h3>
         <p style="margin-bottom:10px">Clears the stories kept on this phone (your Saved list stays).</p>
         <button class="btn" data-clear>Clear stored stories</button></div>
@@ -1655,8 +1658,60 @@
     else showFeed(current);
   }
 
+  // ---------- collapsible sections ----------
+  // Tap a section's header on any tab to roll it up or open it again. Which ones are rolled up
+  // is kept on this phone (localStorage), keyed by tab and header name, so it survives reloads.
+  const FOLD_KEY = 'bd-folded';
+  const folded = new Set(store.get(FOLD_KEY, []));
+  const FOLD_HEAD = ':scope > h2.label, :scope > h2.sd-hub-t, :scope > div.sc:first-child';
+  function foldName(h) {
+    const c = h.cloneNode(true);
+    c.querySelectorAll('a.more').forEach((n) => n.remove());
+    // "The board · NFL" and "This Week · Dec 21–25" fold as "The board" and "This Week".
+    const name = c.textContent.split(' · ')[0].replace(/\s+/g, ' ').trim().toLowerCase();
+    return `${(location.hash || '#front').slice(1).split('/')[0] || 'front'}:${name}`;
+  }
+  function applyFolds() {
+    view.querySelectorAll('section, .openings').forEach((sec) => {
+      const h = sec.querySelector(FOLD_HEAD);
+      if (!h) return;
+      if (!h.classList.contains('fold-head')) {
+        h.classList.add('fold-head');
+        h.setAttribute('role', 'button');
+        h.tabIndex = 0;
+      }
+      const shut = folded.has(foldName(h));
+      sec.classList.toggle('folded', shut);
+      h.setAttribute('aria-expanded', String(!shut));
+    });
+  }
+  function toggleFold(h) {
+    const k = foldName(h);
+    if (folded.has(k)) folded.delete(k); else folded.add(k);
+    store.set(FOLD_KEY, [...folded]);
+    applyFolds();
+  }
+  let foldQueued = false;
+  new MutationObserver(() => {
+    if (foldQueued) return;
+    foldQueued = true;
+    queueMicrotask(() => { foldQueued = false; applyFolds(); });
+  }).observe(view, { childList: true, subtree: true });
+  view.addEventListener('keydown', (e) => {
+    const h = e.target.closest && e.target.closest('.fold-head');
+    if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleFold(h); }
+  });
+
   // ---------- events ----------
   document.addEventListener('click', (e) => {
+    const fh = e.target.closest('.fold-head');
+    if (fh && !e.target.closest('a, button, input, select, label')) { toggleFold(fh); return; }
+    if (e.target.closest('[data-unfold]')) {
+      folded.clear();
+      store.set(FOLD_KEY, []);
+      toast('Every section is open again');
+      return;
+    }
     const st = e.target.closest('[data-sb-step]');
     if (st) { e.preventDefault(); stepScores(st.dataset.sbStep); return; }
     const bs = e.target.closest('[data-bx-side]');

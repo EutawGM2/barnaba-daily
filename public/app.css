@@ -1065,3 +1065,13 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .sp-lean { display: inline-block; font: 600 calc(11px * var(--fs)) var(--body); letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
   border: 1px solid var(--hair); border-radius: 999px; padding: 0 7px; }
 .sp-why { margin: 4px 0 0; color: var(--muted); font-size: calc(13px * var(--fs)); }
+
+/* Collapsible sections: tap a header to roll the section up. */
+.fold-head { cursor: pointer; display: flex; align-items: baseline; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+.section > h2.fold-head { justify-content: flex-start; }
+.fold-head > a.more { margin-left: auto; }
+.fold-head::after { content: ''; flex: none; align-self: center; margin-left: auto; width: 7px; height: 7px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: translateY(-2px) rotate(45deg); transition: transform .2s; }
+.fold-head:has(> a.more)::after { margin-left: 12px; }
+.folded > .fold-head::after { transform: translateY(1px) rotate(-135deg); }
+.folded > :not(.fold-head) { display: none !important; }
+.folded > .fold-head { margin-bottom: 0; }

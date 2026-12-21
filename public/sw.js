@@ -3,7 +3,7 @@ const SHELL = 'bd-shell-v37';
 const API = 'bd-api';
 const FONTS = 'bd-fonts';
 const READER = 'bd-reader';
-const SHELL_FILES = ['/', '/app.css', '/app.js', '/weather.js', '/wxmore.js', '/wxsports.js', '/wxtravel.js', '/wxadv.js', '/betcalc.js', '/sportsdesk.js', '/trade.js', '/film.js', '/markets.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/apple-touch-icon.png'];
+const SHELL_FILES = ['/', '/app.css', '/app.js', '/weather.js', '/wxmore.js', '/wxair.js', '/wxsports.js', '/wxtravel.js', '/wxadv.js', '/betcalc.js', '/sportsdesk.js', '/trade.js', '/film.js', '/markets.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL)

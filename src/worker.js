@@ -502,7 +502,7 @@ async function civicItems(env) {
         .bind(t - 3 * 3600),
       // Coming hearings soonest first, then the rest newest hearing first.
       env.DB.prepare("SELECT title, url, at, status FROM civic_items WHERE kind = 'bill' "
-        + 'ORDER BY CASE WHEN at > ?1 THEN at ELSE ?1 * 2 - COALESCE(at, 0) END, title LIMIT 40').bind(t),
+        + 'ORDER BY COALESCE(at, 0) <= ?1, CASE WHEN at > ?1 THEN at ELSE -COALESCE(at, 0) END, title LIMIT 40').bind(t),
     ]);
     return { meetings: m.results, bills: b.results };
   } catch (err) {

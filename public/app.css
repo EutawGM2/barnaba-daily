@@ -482,6 +482,8 @@ body.offline #view::before {
 .wxd-table.vs td, .wxd-table.vs thead th, .wxd-table.weeks td { text-align: right; }
 .wxd-table .chg { color: var(--muted); }
 .lvl { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.wxal .lvl { white-space: nowrap; }
+.wxal td .muted { font-size: 0.85em; }
 .lvl i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .lvl-good i { background: var(--lv-good); } .lvl-warn i { background: var(--lv-warn); }
 .lvl-serious i { background: var(--lv-serious); } .lvl-critical i { background: var(--lv-critical); }

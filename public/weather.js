@@ -23,7 +23,7 @@
         + '&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,'
         + 'daylight_duration,uv_index_max,precipitation_sum,snowfall_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,'
         + 'wind_direction_10m_dominant',
-      aq: `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${p.lat}&longitude=${p.lon}&timezone=America%2FNew_York&forecast_days=2`
+      aq: `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${p.lat}&longitude=${p.lon}&timezone=America%2FNew_York&forecast_days=5`
         + '&current=us_aqi,us_aqi_pm2_5,us_aqi_pm10,us_aqi_ozone,us_aqi_nitrogen_dioxide&hourly=us_aqi',
       ens: `https://ensemble-api.open-meteo.com/v1/ensemble?${L}&models=gfs05&forecast_days=35`
         + '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum',
@@ -292,7 +292,6 @@
       row('Sun', `Up ${esc(clock(d.sunrise[today]))} · down ${esc(clock(d.sunset[today]))}`,
         `${esc(hm(d.daylight_duration[today]))} of daylight, ${esc(span(dl))} ${dl >= 0 ? 'more' : 'less'} than yesterday`),
       row('Moon', `${esc(mn.phase)} · ${esc(mn.lit)}% lit`, [mn.rise && `Rises ${esc(clock(mn.rise))}`, mn.set && `sets ${esc(clock(mn.set))}`].filter(Boolean).join(', ') || 'Up all day or down all day'),
-      row('Pollen', '<span class="muted">Not available</span>', '<span class="muted">No free US pollen source yet</span>'),
     ];
 
     // Yesterday vs. today
@@ -327,6 +326,7 @@
         <h2 class="sc label">Current Conditions</h2>
         <table class="wxd-table cond"><tbody>${rows.join('')}</tbody></table>
       </section>
+      ${window.BDWxAir ? window.BDWxAir.shell(data) : ''}
       ${vs}`;
   }
 
@@ -644,6 +644,7 @@
     drawnW = W();
     viewEl.innerHTML = `${head}${alerts}${body}<p class="wxd-src">Forecast: Open-Meteo (NOAA GFS, HRRR and other models) · Alerts: National Weather Service ·
       ${d.stale ? 'Offline copy, ' : ''}updated ${age < 1 ? 'just now' : `${age} min ago`}.</p>`;
+    if (lastSub === 'overview' && window.BDWxAir) window.BDWxAir.fill(d, marineForce);
     if (lastSub === 'activities' && more) more.fillWeekend();
     if (lastSub === 'marine' && more) more.fillMarine(marineForce);
     if (lastSub === 'travel' && window.BDWxTravel) window.BDWxTravel.fill(d, marineForce);

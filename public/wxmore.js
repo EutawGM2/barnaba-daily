@@ -227,7 +227,7 @@
     notes.push(`What to wear at ${H.clock(h.time[best])}: ${clothes(h.apparent_temperature[best], p.walk.cold)}`);
     return `<section class="wxd-card" aria-label="${esc(p.walk.label)} forecast">
       <h2 class="sc label">${esc(p.walk.label)} · ${di === today ? 'Today' : 'Tomorrow'}</h2>
-      <p class="wxd-lede">Best start: <b>${esc(H.clock(h.time[best]))}</b>${/\.$/.test(H.clock(h.time[best])) ? "" : "."} Pollen: no free US pollen source yet.</p>
+      <p class="wxd-lede">Best start: <b>${esc(H.clock(h.time[best]))}</b>${/\.$/.test(H.clock(h.time[best])) ? "" : "."}</p>
       <table class="wxd-table wxw"><thead><tr><th scope="col">Time</th><th scope="col">Temp</th><th scope="col">Feels</th><th scope="col">Rain</th><th scope="col">Wind</th><th scope="col">Rating</th></tr></thead><tbody>${rows}</tbody></table>
       <ul class="wxa-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
     </section>`;

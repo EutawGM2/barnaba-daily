@@ -17,7 +17,7 @@ concurrency: festivals
 jobs:
   festivals:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -32,4 +32,4 @@ jobs:
           cache: pip
           cache-dependency-path: ingest/requirements.txt
       - run: pip install -r ingest/requirements.txt
-      - run: python ingest/festivals.py ${{ inputs.dry_run && '--dry-run' || '' }}
+      - run: python -u ingest/festivals.py ${{ inputs.dry_run && '--dry-run' || '' }}

@@ -2,13 +2,17 @@
 festivals the distributor could look at sponsoring. Runs once a day.
 
 Where festivals are found:
-  - Google News searches for festival announcements in MD, DC and DE (the last 30 days of news)
+  - Google News searches for festival announcements in MD, DC and DE (the last 30 days of news), one search per
+    kind of festival and place, plus calls for sponsors and vendors
   - Trade and local stories the news job has already collected (for example Brewbound press releases)
-  - Event calendars: Brewers Association of Maryland and Maryland Wineries Association
-  - The Maryland Manual's yearly list of food festivals (Maryland State Archives)
-The AI reads the news and the Maryland Manual list and picks out the festivals: name, kind, dates, place, organizer,
-and whether the listing mentions sponsors or vendors. It works only from the text it's given. Calendar events are
-already structured, so they're sorted by keyword without the AI. Each story is read once (remembered in D1).
+  - Event calendars: Brewers Association of Maryland, Maryland Wineries Association, Visit Southern Delaware
+  - Eventbrite listings for beer, wine, spirits and food festivals in MD, DC and DE
+  - Yearly festival lists: the Maryland Manual's food and ethnic festival lists (Maryland State Archives) and
+    Festival Guides & Reviews' Maryland/DC and Delaware guides
+The AI reads the news and the yearly lists and picks out the festivals: name, kind, dates, place, organizer,
+and whether the listing mentions sponsors or vendors. It works only from the text it's given. Calendar and Eventbrite
+events are already structured, so they're sorted by keyword without the AI. Each story is read once, and each list
+only when it changes (remembered in D1).
 
   python ingest/festivals.py            find festivals and save them
   python ingest/festivals.py --dry-run  find festivals and print them, save nothing
@@ -21,6 +25,7 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -33,6 +38,7 @@ from ai import AIError, generate_json  # noqa: E402
 from cloudflare import D1  # noqa: E402
 from feeds import gnews  # noqa: E402
 from ingest import UA, blocked, clean_text, domain  # noqa: E402
+from tags import TAG_CLAUDE_MODEL, TAG_MODELS  # noqa: E402
 
 DRY = "--dry-run" in sys.argv
 NOW = int(time.time())
@@ -41,7 +47,9 @@ TODAY = datetime.now(NY).date()
 HORIZON = TODAY + timedelta(days=550)  # about 18 months ahead: sponsorships are decided well in advance
 HEADERS = {"User-Agent": UA}
 BATCH = 25
-MAX_CALLS = int(os.environ.get("FESTIVAL_MAX_CALLS", "8"))
+MAX_CALLS = int(os.environ.get("FESTIVAL_MAX_CALLS", "10"))
+AI_BUDGET = 12 * 60  # seconds: past this, what's left waits for tomorrow, so the job always finishes
+STARTED = time.time()
 KINDS = ["beer", "rtd", "spirits", "wine", "food"]
 STATES = {"MD", "DC", "DE"}
 
@@ -51,19 +59,40 @@ WHERE_DC = "(\"Washington DC\" OR \"Washington, D.C.\" OR \"D.C.\")"
 FEST = "(\"beer festival\" OR \"beer fest\" OR brewfest OR oktoberfest OR \"wine festival\" OR \"wine fest\" OR \"food festival\" " \
        "OR \"food and wine festival\" OR \"spirits festival\" OR \"cocktail festival\" OR \"whiskey festival\" OR \"bourbon festival\" " \
        "OR \"seafood festival\" OR \"crab festival\" OR \"food truck festival\" OR \"seltzer fest\")"
-SEARCHES = [
-    gnews(f"{FEST} {WHERE_MD}", "trade", "Festivals: Maryland", days=30),
-    gnews(f"{FEST} {WHERE_DC}", "trade", "Festivals: DC", days=30),
-    gnews(f"{FEST} {WHERE_DE}", "trade", "Festivals: Delaware", days=30),
-    gnews("(festival) (\"sponsorship opportunities\" OR \"become a sponsor\" OR \"vendors wanted\" OR \"vendor applications\") "
+TYPES = {
+    "beer": "(\"beer festival\" OR \"beer fest\" OR brewfest OR oktoberfest OR \"craft beer\" festival OR \"cider festival\")",
+    "wine": "(\"wine festival\" OR \"wine fest\" OR \"wine and food festival\" OR \"food and wine festival\" OR \"wine stroll\")",
+    "spirits": "(\"spirits festival\" OR \"cocktail festival\" OR \"whiskey festival\" OR \"bourbon festival\" OR \"spirits of maryland\" "
+               "OR \"seltzer fest\" OR \"canned cocktail\" festival)",
+    "food": "(\"food festival\" OR \"seafood festival\" OR \"crab festival\" OR \"oyster festival\" OR \"food truck festival\" "
+            "OR \"bbq festival\" OR \"taste of\" festival OR \"restaurant week\")",
+}
+PLACES = {"Maryland": WHERE_MD, "DC": WHERE_DC, "Delaware": WHERE_DE}
+SEARCHES = [gnews(f"{q} {w}", "trade", f"News: {k} festivals, {p}", days=30) for k, q in TYPES.items() for p, w in PLACES.items()] + [
+    gnews("festival (\"sponsorship opportunities\" OR \"become a sponsor\" OR \"vendors wanted\" OR \"vendor applications\" OR \"call for vendors\") "
           f"(beer OR wine OR spirits OR food) ({WHERE_MD[1:-1]} OR {WHERE_DE[1:-1]} OR {WHERE_DC[1:-1]})",
-          "trade", "Festivals: sponsorship calls", days=30),
+          "trade", "News: sponsor and vendor calls", days=30),
+    gnews(f"festival (2027 OR \"next year\") (beer OR wine OR spirits OR food) ({WHERE_MD[1:-1]} OR {WHERE_DE[1:-1]} OR {WHERE_DC[1:-1]})",
+          "trade", "News: festivals announced for next year", days=30),
 ]
 CALENDARS = [
     ("Brewers Association of Maryland", "https://marylandbeer.org/wp-json/tribe/events/v1/events"),
     ("Maryland Wineries Association", "https://marylandwine.com/wp-json/tribe/events/v1/events"),
+    ("Visit Southern Delaware", "https://visitsoutherndelaware.com/wp-json/tribe/events/v1/events"),
 ]
-MD_MANUAL = "https://msa.maryland.gov/msa/mdmanual/01glance/foods/html/foodfest.html"
+# Eventbrite search pages carry their events as structured data (schema.org Event), so no AI is needed.
+EVENTBRITE = [f"https://www.eventbrite.com/d/{place}/{what}/" for place in ("md", "dc--washington", "de")
+              for what in ("beer-festival", "wine-festival", "spirits-festival", "food-festival")]
+# Yearly lists, read by the AI when the page changes. Only the lines about drinks or food are sent.
+LISTS = [
+    ("Maryland Manual", "https://msa.maryland.gov/msa/mdmanual/01glance/foods/html/foodfest.html", "food festivals in Maryland"),
+    ("Maryland Manual", "https://msa.maryland.gov/msa/mdmanual/01glance/foods/html/ethnic.html", "ethnic festivals in Maryland"),
+    ("Festival Guides & Reviews", "https://festivalguidesandreviews.com/maryland-washington-dc-festivals/", "festivals in Maryland and DC"),
+    ("Festival Guides & Reviews", "https://festivalguidesandreviews.com/delaware-festivals/", "festivals in Delaware"),
+]
+LIST_WORDS = re.compile(r"beer|brew|ale\b|lager|cider|wine|vino|spirit|distill|whisk|bourbon|cocktail|seltzer|tasting|food|crab|oyster|"
+                        r"seafood|bbq|barbe|chili|taste of|culinary|chef|restaurant|eats|feast|oktoberfest|"
+                        r"^(january|february|march|april|may|june|july|august|september|october|november|december)\b", re.I)
 FESTIVAL_WORDS = re.compile(r"\bfest\b|festival|\w+fest\b|brewfest|oktoberfest|beer week|wine week|showcase|expo|tasting event|"
                             r"food truck rally|crab feast|oyster", re.I)
 KIND_WORDS = [
@@ -134,6 +163,26 @@ def parse_day(s: str) -> tuple[date | None, bool]:
     except ValueError:
         pass
     return None, False
+
+
+def capped(fn, *args, secs: int = 90):
+    """Runs a source with a hard time limit: a site that answers slowly mustn't hold up the whole job."""
+    box = {}
+
+    def run():
+        try:
+            box["out"] = fn(*args)
+        except Exception as ex:  # one source failing shouldn't stop the rest
+            box["err"] = ex
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(secs)
+    if t.is_alive():
+        raise TimeoutError(f"no answer in {secs} seconds")
+    if "err" in box:
+        raise box["err"]
+    return box["out"]
 
 
 # ---------------------------------------------------------------- sources
@@ -219,15 +268,72 @@ def calendar_festivals(name: str, url: str) -> tuple[list[dict], str]:
     return out, f"ok, {len(out)} festivals"
 
 
-def md_manual() -> tuple[dict | None, str]:
-    r = requests.get(MD_MANUAL, headers=HEADERS, timeout=40)
+def page_lines(raw: str) -> list[str]:
+    raw = re.sub(r"(?is)<(script|style|nav|header|footer)[^>]*>.*?</\1>", " ", raw)
+    raw = re.sub(r"(?i)<(br|/p|/li|/h\d|/tr|/div|/dt|/dd)[^>]*>", "\n", raw)
+    return [x for x in (_clean(line) for line in raw.split("\n")) if x]
+
+
+def yearly_list(source: str, url: str, what: str) -> tuple[dict | None, str]:
+    r = requests.get(url, headers=HEADERS, timeout=40)
     if r.status_code != 200:
         return None, f"HTTP {r.status_code}"
-    text = _clean(re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", r.text))
-    m = re.search(r"(January|JANUARY).*", text)  # skip the page's menus
-    text = (m.group(0) if m else text)[:30000]
-    return {"key": "md-manual:" + hashlib.sha1(text.encode()).hexdigest()[:12], "url": MD_MANUAL, "source": "Maryland Manual",
-            "title": "Maryland Manual: Food festivals in Maryland (a yearly list by month)", "text": text, "published": ""}, "ok"
+    lines = [x for x in page_lines(r.text) if LIST_WORDS.search(x) and len(x) < 600]
+    text = "\n".join(lines)[:24000]
+    if not text:
+        return None, "no festival lines found on the page"
+    return {"key": f"list:{url}:" + hashlib.sha1(text.encode()).hexdigest()[:12], "url": url, "source": source,
+            "title": f"{source}: a yearly list of {what} (by month; use only entries with a date or month and year)",
+            "text": text, "published": ""}, f"ok, {len(lines)} lines about drinks or food"
+
+
+def eventbrite(url: str) -> tuple[list[dict], str]:
+    r = requests.get(url, headers={**HEADERS, "Accept-Language": "en-US"}, timeout=30)
+    if r.status_code != 200:
+        return [], f"HTTP {r.status_code}"
+    events = []
+    for block in re.findall(r'(?is)<script[^>]+application/ld\+json[^>]*>(.*?)</script>', r.text):
+        try:
+            data = json.loads(block)
+        except ValueError:
+            continue
+        stack = data if isinstance(data, list) else [data]
+        while stack:
+            d = stack.pop()
+            if not isinstance(d, dict):
+                continue
+            if isinstance(d.get("itemListElement"), list):
+                stack += [x.get("item", x) if isinstance(x, dict) else x for x in d["itemListElement"]]
+            if "Event" in str(d.get("@type", "")) and d.get("name") and d.get("startDate"):
+                events.append(d)
+    out = []
+    for e in events:
+        loc = e.get("location") if isinstance(e.get("location"), dict) else {}
+        addr = loc.get("address") if isinstance(loc.get("address"), dict) else {}
+        state = str(addr.get("addressRegion") or "").upper()
+        state = {"MARYLAND": "MD", "DELAWARE": "DE", "DISTRICT OF COLUMBIA": "DC", "WASHINGTON DC": "DC"}.get(state, state)
+        name, desc = _clean(e.get("name")), _clean(e.get("description"))
+        if state not in STATES or not FESTIVAL_WORDS.search(name):
+            continue
+        try:
+            start = date.fromisoformat(str(e["startDate"])[:10])
+            end = date.fromisoformat(str(e.get("endDate") or "")[:10]) if e.get("endDate") else None
+        except ValueError:
+            continue
+        if (end or start) < TODAY or start > HORIZON:
+            continue
+        kinds = kinds_of(f"{name} {desc}")
+        if not kinds:
+            continue
+        org = e.get("organizer") if isinstance(e.get("organizer"), dict) else {}
+        out.append({
+            "name": tidy_name(name)[:160], "kinds": kinds, "start": start, "end": end if end and end > start else None, "approx": 0,
+            "venue": _clean(loc.get("name"))[:120], "town": _clean(addr.get("addressLocality"))[:60], "state": state,
+            "organizer": _clean(org.get("name"))[:120], "sponsors": bool(re.search(r"sponsor|vendor", desc, re.I)),
+            "summary": (desc[:220].rsplit(" ", 1)[0] + "…") if len(desc) > 220 else desc,
+            "url": e.get("url") or url, "source": "Eventbrite",
+        })
+    return out, f"ok, {len(events)} events, {len(out)} festivals"
 
 
 # ---------------------------------------------------------------- the AI
@@ -235,13 +341,18 @@ def read_items(items: list[dict], calls_left: int) -> tuple[list[dict], set[str]
     """Asks the AI for the festivals in the items. Returns (festivals, keys read, report lines)."""
     found, done, report = [], set(), []
     batches = [items[i:i + BATCH] for i in range(0, len(items), BATCH)]
-    for batch in batches[:calls_left]:
+    for n_batch, batch in enumerate(batches[:calls_left]):
+        if time.time() - STARTED > AI_BUDGET:
+            report.append(f"AI: out of time; {len(batches) - n_batch} batches left for tomorrow")
+            return found, done, report
         listing = "\n\n".join(f"[{n}] {it['title']} ({it['source']}{', ' + it['published'] if it['published'] else ''})\n{it['text']}"
                               for n, it in enumerate(batch, 1))
         try:
-            data, used = generate_json(SYSTEM, PROMPT.format(today=TODAY.isoformat(), kinds=json.dumps(KINDS), items=listing))
-        except AIError as ex:
+            data, used = capped(lambda: generate_json(SYSTEM, PROMPT.format(today=TODAY.isoformat(), kinds=json.dumps(KINDS), items=listing),
+                                                      models=TAG_MODELS, tries=2, claude_model=TAG_CLAUDE_MODEL), secs=240)
+        except (AIError, TimeoutError) as ex:
             report.append(f"AI: couldn't read a batch ({str(ex)[:150]}); it's tried again tomorrow")
+            print(report[-1], flush=True)
             continue
         n = 0
         for f in data.get("festivals") or []:
@@ -251,7 +362,8 @@ def read_items(items: list[dict], calls_left: int) -> tuple[list[dict], set[str]
                 n += 1
         done.update(it["key"] for it in batch)
         report.append(f"AI ({used}): {len(batch)} items -> {n} festivals")
-    if len(batches) > calls_left:
+        print(report[-1], flush=True)
+    if len(batches) > calls_left > 0:
         report.append(f"AI: {len(batches) - calls_left} batches left for tomorrow")
     return found, done, report
 
@@ -343,37 +455,61 @@ def main():
     seen = set(read)
     report, fests = [], []
 
+    def note(line: str) -> None:
+        report.append(line)
+        print(line, flush=True)
+
     for name, url in CALENDARS:
         try:
-            got, status = calendar_festivals(name, url)
-        except Exception as ex:  # one calendar failing shouldn't stop the rest
+            got, status = capped(calendar_festivals, name, url)
+        except Exception as ex:  # one source failing shouldn't stop the rest
             got, status = [], f"error: {type(ex).__name__}"
         fests += got
-        report.append(f"{name}: {status}")
+        note(f"{name}: {status}")
+    for url in EVENTBRITE:
+        try:
+            got, status = capped(eventbrite, url, secs=45)
+        except Exception as ex:
+            got, status = [], f"error: {type(ex).__name__}"
+        fests += got
+        note(f"Eventbrite {url.split('/d/')[1].rstrip('/')}: {status}")
+        time.sleep(1)
 
-    news, lines = news_items()
-    report += lines
+    try:
+        news, lines = capped(news_items, secs=240)
+    except TimeoutError as ex:
+        news, lines = [], [f"News searches: {ex}"]
+    for x in lines:
+        note(x)
     stored, line = stored_items(db)
-    report.append(line)
+    note(line)
     items, keys = [], set()
     for it in news + stored:
         if it["key"] not in seen and it["key"] not in keys:
             keys.add(it["key"])
             items.append(it)
-    try:
-        manual, status = md_manual()
-    except Exception as ex:
-        manual, status = None, f"error: {type(ex).__name__}"
-    report.append(f"Maryland Manual food festivals: {status}" + (" (unchanged, already read)" if manual and manual["key"] in seen else ""))
+
+    lists = []
+    for source, url, what in LISTS:
+        try:
+            got, status = capped(yearly_list, source, url, what, secs=60)
+        except Exception as ex:
+            got, status = None, f"error: {type(ex).__name__}"
+        if got and got["key"] in seen:
+            status += " (unchanged, already read)"
+        elif got:
+            lists.append(got)
+        note(f"{source} ({what}): {status}")
 
     calls = MAX_CALLS
-    if manual and manual["key"] not in seen:  # a long list: read on its own, only when the page changes
-        got, done, lines = read_items([manual], 1)
+    for lst in lists:  # long lists: one AI call each, and only when the page changes
+        got, done, lines = read_items([lst], 1)
         fests += got
         read += list(done)
-        report += [f"Maryland Manual: {x}" for x in lines]
+        for x in lines:
+            report.append(f"{lst['source']}: {x}")
         calls -= 1
-    got, done, lines = read_items(items, calls)
+    got, done, lines = read_items(items, max(calls, 2))
     fests += got
     read += [k for k in done if k not in seen]
     report += lines
@@ -389,7 +525,7 @@ def main():
             save(db, rows)
         db.query("INSERT OR REPLACE INTO settings (key, value) VALUES ('festivals_read', ?)", [json.dumps(read[-2000:])])
     print("\n".join(report))
-    summary = "%0A".join(x.replace("%", "%25") for x in report[:60])
+    summary = "%0A".join(x.replace("%", "%25") for x in report[:90])
     print(f"::notice title=Festivals ({len(rows)} found{', dry run' if DRY else ''})::{summary}")
 
 

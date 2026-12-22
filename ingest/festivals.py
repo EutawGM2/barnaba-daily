@@ -1,5 +1,7 @@
 """Upcoming beer, RTD, spirits, wine and food festivals in Maryland, DC and Delaware, for The Trade's Events page:
-festivals the distributor could look at sponsoring. Runs once a day.
+festivals the distributor could look at sponsoring. Also local events of any kind (town festivals and fairs, concerts,
+music, film, art, cultural and gaming festivals) that are asking for sponsors, vendors or donations, beverage donations
+above all. Runs once a day.
 
 Where festivals are found:
   - Google News searches for festival announcements in MD, DC and DE (the last 30 days of news), one search per
@@ -47,10 +49,13 @@ TODAY = datetime.now(NY).date()
 HORIZON = TODAY + timedelta(days=550)  # about 18 months ahead: sponsorships are decided well in advance
 HEADERS = {"User-Agent": UA}
 BATCH = 25
-MAX_CALLS = int(os.environ.get("FESTIVAL_MAX_CALLS", "10"))
+MAX_CALLS = int(os.environ.get("FESTIVAL_MAX_CALLS", "12"))
 AI_BUDGET = 12 * 60  # seconds: past this, what's left waits for tomorrow, so the job always finishes
 STARTED = time.time()
-KINDS = ["beer", "rtd", "spirits", "wine", "food"]
+DRINK_KINDS = ["beer", "rtd", "spirits", "wine", "food"]
+LOCAL_KINDS = ["music", "arts", "film", "gaming", "cultural", "community"]
+KINDS = DRINK_KINDS + LOCAL_KINDS
+ASKS = re.compile(r"sponsor|vendor|exhibitor|donat|in-kind|beverage partner|underwrit", re.I)
 STATES = {"MD", "DC", "DE"}
 
 WHERE_MD = "(Maryland OR Baltimore OR Annapolis OR Frederick OR \"Ocean City\" OR \"Eastern Shore\" OR Columbia OR Hagerstown)"
@@ -68,16 +73,34 @@ TYPES = {
             "OR \"bbq festival\" OR \"taste of\" festival OR \"restaurant week\")",
 }
 PLACES = {"Maryland": WHERE_MD, "DC": WHERE_DC, "Delaware": WHERE_DE}
+# Local events of any kind, but only news that says they want sponsors, vendors or donations.
+LOCAL_EVENTS = {
+    "music and film": "(concert OR \"concert series\" OR \"music festival\" OR \"film festival\" OR \"jazz festival\" OR \"summer concerts\")",
+    "art and culture": "(\"art festival\" OR \"arts festival\" OR \"cultural festival\" OR \"heritage festival\" OR \"irish festival\" "
+                       "OR \"greek festival\" OR \"latino festival\" OR juneteenth OR \"pride festival\")",
+    "town events": "(\"town festival\" OR \"street festival\" OR \"county fair\" OR \"block party\" OR \"fall festival\" "
+                   "OR \"spring festival\" OR \"summer festival\" OR \"holiday festival\" OR \"community festival\")",
+    "gaming": "(\"gaming convention\" OR \"gaming festival\" OR \"comic con\" OR esports OR \"game fest\" OR \"anime convention\")",
+}
+ASK_WORDS = "(sponsor OR sponsors OR sponsorship OR \"vendors wanted\" OR \"call for vendors\" OR \"vendor applications\" " \
+            "OR donations OR \"in-kind\" OR \"beverage donation\")"
 SEARCHES = [gnews(f"{q} {w}", "trade", f"News: {k} festivals, {p}", days=30) for k, q in TYPES.items() for p, w in PLACES.items()] + [
     gnews("festival (\"sponsorship opportunities\" OR \"become a sponsor\" OR \"vendors wanted\" OR \"vendor applications\" OR \"call for vendors\") "
           f"(beer OR wine OR spirits OR food) ({WHERE_MD[1:-1]} OR {WHERE_DE[1:-1]} OR {WHERE_DC[1:-1]})",
           "trade", "News: sponsor and vendor calls", days=30),
     gnews(f"festival (2027 OR \"next year\") (beer OR wine OR spirits OR food) ({WHERE_MD[1:-1]} OR {WHERE_DE[1:-1]} OR {WHERE_DC[1:-1]})",
           "trade", "News: festivals announced for next year", days=30),
-]
+] + [gnews(f"{q} {ASK_WORDS} {w}", "trade", f"News: {k} wanting sponsors, {p}", days=30)
+     for k, q in LOCAL_EVENTS.items() for p, w in PLACES.items()]
 CALENDARS = [
     ("Brewers Association of Maryland", "https://marylandbeer.org/wp-json/tribe/events/v1/events"),
     ("Maryland Wineries Association", "https://marylandwine.com/wp-json/tribe/events/v1/events"),
+    ("Visit Southern Delaware", "https://visitsoutherndelaware.com/wp-json/tribe/events/v1/events"),
+]
+# Community calendars: only events whose listing asks for sponsors, vendors or donations are kept.
+COMMUNITY_CALENDARS = [
+    ("Eye On Annapolis", "https://www.eyeonannapolis.net/wp-json/tribe/events/v1/events"),
+    ("Annapolis Maritime Museum", "https://www.amaritime.org/wp-json/tribe/events/v1/events"),
     ("Visit Southern Delaware", "https://visitsoutherndelaware.com/wp-json/tribe/events/v1/events"),
 ]
 # Eventbrite search pages carry their events as structured data (schema.org Event), so no AI is needed.
@@ -101,17 +124,29 @@ KIND_WORDS = [
     ("spirits", re.compile(r"spirit|distill|whiske?y|bourbon|vodka|gin\b|rum\b|tequila|mezcal|cocktail", re.I)),
     ("wine", re.compile(r"wine|winery|vineyard|vino|sangria", re.I)),
     ("food", re.compile(r"food|crab|oyster|seafood|bbq|barbecue|taco|chili|pizza|culinary|eats|taste of|chef", re.I)),
+    ("music", re.compile(r"concert|music|jazz|blues|bluegrass|symphony|orchestra|band\b|live on the|amphitheat", re.I)),
+    ("arts", re.compile(r"\bart\b|\barts\b|artist|artisan|craft fair|gallery|theat(er|re)|dance", re.I)),
+    ("film", re.compile(r"\bfilm|movie|cinema|screening", re.I)),
+    ("gaming", re.compile(r"gaming|esports|comic[- ]?con|board game|video game|tabletop|anime|cosplay", re.I)),
+    ("cultural", re.compile(r"cultur|heritage|irish|celtic|greek|italian|latin|hispanic|juneteenth|pride\b|lunar new year|"
+                            r"polish|german|caribbean|african|asian|diwali", re.I)),
+    ("community", re.compile(r"town|county fair|\bfair\b|street festival|block party|parade|community|charity|fundraiser|"
+                             r"5k\b|holiday market|first friday|homecoming|day festival", re.I)),
 ]
 
 SYSTEM = (
     "You find festivals for a beer and beverage-alcohol distributor in Maryland, DC and Delaware that is looking for "
     "festivals to sponsor. Use ONLY what the text says; never guess dates, places or organizers. Return JSON only."
 )
-PROMPT = """Today is {today}. From the items below, list every UPCOMING festival or public tasting event (after today) that is
-held in Maryland, Washington DC or Delaware and features beer, RTDs (canned cocktails, hard seltzer), spirits, wine or food.
-Skip: events that already happened, events outside MD/DC/DE, private dinners, regular bar trivia or weekly specials, and
-items that don't name a specific festival. If an item mentions a festival that happened but says when the next one is, use
-the next one.
+PROMPT = """Today is {today}. From the items below, list every UPCOMING event (after today) held in Maryland, Washington DC or
+Delaware that is either:
+  A. a festival or public tasting event featuring beer, RTDs (canned cocktails, hard seltzer), spirits, wine or food, or
+  B. a local event of any other kind (town festival or fair, concert or concert series, music, film, art, cultural,
+     heritage or gaming festival or convention, charity event) whose text says it is looking for sponsors, vendors or
+     donations (beverage or in-kind donations especially).
+Skip: events that already happened, events outside MD/DC/DE, private dinners, regular bar trivia or weekly specials,
+type B events that don't ask for sponsors, vendors or donations, and items that don't name a specific event. If an item
+mentions an event that happened but says when the next one is, use the next one.
 
 For each festival return:
   "name": the festival's name (without the year or "annual"),
@@ -120,7 +155,8 @@ For each festival return:
   "end": the last day as YYYY-MM-DD for a festival over several days, otherwise "",
   "venue": the venue or park as written (or ""), "town": the town or city (or ""), "state": "MD", "DC" or "DE",
   "organizer": who runs it as written (or ""),
-  "sponsors": true if the text mentions sponsors, sponsorships, vendors or exhibitors wanted, otherwise false,
+  "sponsors": true if the text says the event wants sponsors, vendors, exhibitors or donations, otherwise false,
+  "asks": what it asks for in a few words from the text, for example "sponsors", "vendors", "beverage donations" (or ""),
   "summary": one short plain sentence on what the festival is (size, crowd, what's poured or served), from the text,
   "item": the number of the item it came from.
 Leave out any festival whose date isn't in the text. Return {{"festivals": [...]}} (an empty list if none).
@@ -146,6 +182,20 @@ def fest_id(name: str, year: int) -> str:
     n = re.sub(r"\b(the|annual|\d+(st|nd|rd|th)|(19|20)\d\d)\b", " ", name.lower())
     n = re.sub(r"[^a-z0-9]+", "", n.replace("&", "and"))
     return hashlib.sha1(f"{n}|{year}".encode()).hexdigest()[:16]
+
+
+def asks_of(text: str) -> str:
+    """What a listing asks for, in a few words: 'sponsors, vendors, beverage donations'."""
+    found = []
+    if re.search(r"sponsor|underwrit", text, re.I):
+        found.append("sponsors")
+    if re.search(r"vendor|exhibitor", text, re.I):
+        found.append("vendors")
+    if re.search(r"(beverage|beer|wine|drink|water|soda)s? donat|donat\w* (of )?(beverage|beer|wine|drink)|in-kind", text, re.I):
+        found.append("beverage or in-kind donations")
+    elif re.search(r"donat", text, re.I):
+        found.append("donations")
+    return ", ".join(found)
 
 
 def kinds_of(text: str) -> list[str]:
@@ -221,19 +271,24 @@ def stored_items(db: D1 | None) -> tuple[list[dict], str]:
         return [], "Collected stories: skipped (dry run)"
     rows = db.query(
         "SELECT id, url, title, summary, source, published_at FROM stories WHERE tab IN ('trade', 'local') AND published_at > ? "
-        "AND (title LIKE '%fest%' OR summary LIKE '%festival%' OR title LIKE '%tasting%') ORDER BY published_at DESC LIMIT 300",
+        "AND (title LIKE '%fest%' OR summary LIKE '%festival%' OR title LIKE '%tasting%' OR title LIKE '%concert%' "
+        "OR summary LIKE '%sponsor%' OR summary LIKE '%donation%') ORDER BY published_at DESC LIMIT 300",
         [NOW - 45 * 86400])
     items = [{"key": r["url"], "url": r["url"], "source": r["source"] or domain(r["url"]), "title": r["title"],
               "text": (r["summary"] or "")[:400], "published": datetime.fromtimestamp(r["published_at"], NY).strftime("%b %d, %Y")}
              for r in rows if not blocked(r["url"], source=r["source"] or "")]
-    return items, f"Collected stories: ok, {len(items)} mention a festival"
+    return items, f"Collected stories: ok, {len(items)} mention a festival, concert or sponsors"
 
 
-def calendar_festivals(name: str, url: str) -> tuple[list[dict], str]:
+def calendar_festivals(name: str, url: str, search: str = "") -> tuple[list[dict], str]:
+    """search: a word to look for (community calendars). Then any kind of event is kept if its listing asks for
+    sponsors, vendors or donations; otherwise only drink and food festivals are."""
     out, page = [], 1
+    params = {"start_date": TODAY.isoformat(), "end_date": HORIZON.isoformat(), "per_page": 50}
+    if search:
+        params["search"] = search
     while page <= 6:
-        r = requests.get(url, params={"start_date": TODAY.isoformat(), "end_date": HORIZON.isoformat(), "per_page": 50, "page": page},
-                         headers=HEADERS, timeout=30)
+        r = requests.get(url, params={**params, "page": page}, headers=HEADERS, timeout=30)
         if r.status_code == 404 and page > 1:
             break
         if r.status_code != 200:
@@ -242,7 +297,8 @@ def calendar_festivals(name: str, url: str) -> tuple[list[dict], str]:
         for e in j.get("events", []):
             title = _clean(e.get("title"))
             cats = " ".join(_clean(c.get("name")) for c in e.get("categories") or [] if isinstance(c, dict))
-            if not title or not FESTIVAL_WORDS.search(f"{title} {cats}"):
+            desc = _clean(e.get("description"))
+            if not title or not (ASKS.search(desc) if search else FESTIVAL_WORDS.search(f"{title} {cats}")):
                 continue
             v = e.get("venue") if isinstance(e.get("venue"), dict) else {}
             state = (_clean(v.get("stateprovince") or v.get("state") or "") or "MD").upper()
@@ -251,21 +307,21 @@ def calendar_festivals(name: str, url: str) -> tuple[list[dict], str]:
                 continue
             start = date.fromisoformat(e["start_date"][:10])
             end = date.fromisoformat(e["end_date"][:10]) if e.get("end_date") else None
-            desc = _clean(e.get("description"))
             text = f"{title} {cats} {desc}"
+            kinds = kinds_of(text) or (["community"] if search else ["wine"] if "Wineries" in name else ["beer"])
             out.append({
-                "name": tidy_name(title)[:160], "kinds": kinds_of(text) or (["wine"] if "Wineries" in name else ["beer"]),
+                "name": tidy_name(title)[:160], "kinds": kinds,
                 "start": start, "end": end if end and end > start else None, "approx": 0,
                 "venue": _clean(v.get("venue"))[:120], "town": _clean(v.get("city"))[:60], "state": state,
                 "organizer": _clean((e.get("organizer") or [{}])[0].get("organizer") if isinstance(e.get("organizer"), list) and e.get("organizer") else "") or name,
-                "sponsors": bool(re.search(r"sponsor|vendor|exhibitor", desc, re.I)),
+                "sponsors": bool(ASKS.search(desc)), "asks": asks_of(desc),
                 "summary": (desc[:220].rsplit(" ", 1)[0] + "…") if len(desc) > 220 else desc,
                 "url": e.get("url"), "source": name,
             })
         if page >= int(j.get("total_pages") or 1):
             break
         page += 1
-    return out, f"ok, {len(out)} festivals"
+    return out, f"ok, {len(out)} {'events asking for sponsors' if search else 'festivals'}"
 
 
 def page_lines(raw: str) -> list[str]:
@@ -329,7 +385,7 @@ def eventbrite(url: str) -> tuple[list[dict], str]:
         out.append({
             "name": tidy_name(name)[:160], "kinds": kinds, "start": start, "end": end if end and end > start else None, "approx": 0,
             "venue": _clean(loc.get("name"))[:120], "town": _clean(addr.get("addressLocality"))[:60], "state": state,
-            "organizer": _clean(org.get("name"))[:120], "sponsors": bool(re.search(r"sponsor|vendor", desc, re.I)),
+            "organizer": _clean(org.get("name"))[:120], "sponsors": bool(ASKS.search(desc)), "asks": asks_of(desc),
             "summary": (desc[:220].rsplit(" ", 1)[0] + "…") if len(desc) > 220 else desc,
             "url": e.get("url") or url, "source": "Eventbrite",
         })
@@ -387,16 +443,19 @@ def to_festival(f: dict, batch: list[dict]) -> dict | None:
     except (TypeError, ValueError, IndexError):
         src = batch[0]
     kinds = [k for k in (f.get("kinds") or []) if k in KINDS] or kinds_of(f"{name} {f.get('summary', '')}")
+    if not kinds or (not set(kinds) & set(DRINK_KINDS) and not f.get("sponsors")):
+        return None  # a local event is only listed when it asks for sponsors, vendors or donations
     return {
         "name": name, "kinds": kinds, "start": start, "end": end if end and end > start and not approx else None, "approx": 1 if approx else 0,
         "venue": _clean(str(f.get("venue") or ""))[:120], "town": _clean(str(f.get("town") or ""))[:60], "state": state,
         "organizer": _clean(str(f.get("organizer") or ""))[:120], "sponsors": bool(f.get("sponsors")),
+        "asks": _clean(str(f.get("asks") or ""))[:120] if f.get("sponsors") else "",
         "summary": _clean(str(f.get("summary") or ""))[:300], "url": src["url"], "source": src["source"],
     }
 
 
 # ---------------------------------------------------------------- save
-COLUMNS = ["id", "name", "kinds", "start_date", "end_date", "approx", "venue", "town", "state", "organizer", "sponsors",
+COLUMNS = ["id", "name", "kinds", "start_date", "end_date", "approx", "venue", "town", "state", "organizer", "sponsors", "asks",
            "summary", "url", "source", "first_seen", "fetched_at"]
 
 
@@ -404,7 +463,7 @@ def row(f: dict) -> dict:
     return {"id": fest_id(f["name"], f["start"].year), "name": f["name"], "kinds": ",".join(f["kinds"]),
             "start_date": f["start"].isoformat(), "end_date": f["end"].isoformat() if f["end"] else None, "approx": f["approx"],
             "venue": f["venue"] or None, "town": f["town"] or None, "state": f["state"], "organizer": f["organizer"] or None,
-            "sponsors": 1 if f["sponsors"] else 0, "summary": f["summary"] or None, "url": f["url"], "source": f["source"],
+            "sponsors": 1 if f["sponsors"] else 0, "asks": f.get("asks") or None, "summary": f["summary"] or None, "url": f["url"], "source": f["source"],
             "first_seen": NOW, "fetched_at": NOW}
 
 
@@ -419,7 +478,7 @@ def merge(fests: list[dict]) -> list[dict]:
             continue
         if r["approx"] < cur["approx"]:
             cur.update({k: r[k] for k in ("start_date", "end_date", "approx", "url", "source")})
-        for k in ("venue", "town", "organizer", "summary"):
+        for k in ("venue", "town", "organizer", "summary", "asks"):
             cur[k] = cur[k] or r[k]
         cur["sponsors"] = max(cur["sponsors"], r["sponsors"])
         cur["kinds"] = ",".join(dict.fromkeys((cur["kinds"] + "," + r["kinds"]).strip(",").split(",")))
@@ -436,7 +495,7 @@ def save(db: D1, rows: list[dict]) -> None:
               " approx = MIN(excluded.approx, festivals.approx),"
               " kinds = CASE WHEN length(excluded.kinds) > length(COALESCE(festivals.kinds, '')) THEN excluded.kinds ELSE festivals.kinds END,"
               " venue = COALESCE(festivals.venue, excluded.venue), town = COALESCE(festivals.town, excluded.town),"
-              " organizer = COALESCE(festivals.organizer, excluded.organizer), summary = COALESCE(festivals.summary, excluded.summary),"
+              " organizer = COALESCE(festivals.organizer, excluded.organizer), asks = COALESCE(excluded.asks, festivals.asks), summary = COALESCE(festivals.summary, excluded.summary),"
               " sponsors = MAX(festivals.sponsors, excluded.sponsors), fetched_at = excluded.fetched_at")
     for i in range(0, len(rows), per):
         chunk = rows[i:i + per]
@@ -466,6 +525,14 @@ def main():
             got, status = [], f"error: {type(ex).__name__}"
         fests += got
         note(f"{name}: {status}")
+    for name, url in COMMUNITY_CALENDARS:
+        for word in ("sponsor", "vendor", "donation"):
+            try:
+                got, status = capped(calendar_festivals, name, url, word, secs=60)
+            except Exception as ex:
+                got, status = [], f"error: {type(ex).__name__}"
+            fests += got
+            note(f"{name} (listings mentioning '{word}'): {status}")
     for url in EVENTBRITE:
         try:
             got, status = capped(eventbrite, url, secs=45)

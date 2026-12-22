@@ -282,3 +282,30 @@ export async function setCalendar(env, cal) {
   await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('trade_calendar', ?)").bind(s).run();
   return cal;
 }
+
+// The Events page: upcoming festivals worth a sponsorship look (found daily by ingest/festivals.py).
+const FEST_STATUS = ['', 'looking', 'contacted', 'sponsoring', 'pass'];
+export async function festivals(env) {
+  const today = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); // close enough to New York's date
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT id, name, kinds, start_date, end_date, approx, venue, town, state, organizer, sponsors, asks, summary, url, source,
+        first_seen, status, notes FROM festivals WHERE COALESCE(end_date, start_date) >= ? ORDER BY start_date, name LIMIT 300`,
+    ).bind(today).all();
+    const last = await env.DB.prepare('SELECT MAX(fetched_at) AS t FROM festivals').first();
+    return { festivals: results, checked_at: last ? last.t : null };
+  } catch (err) {
+    console.error('festivals', err); // before migration 0012
+    return { festivals: [], checked_at: null };
+  }
+}
+
+export async function setFestival(env, b) {
+  if (!b || typeof b.id !== 'string' || b.id.length > 32) return null;
+  const status = FEST_STATUS.includes(b.status) ? b.status : null;
+  const notes = typeof b.notes === 'string' ? b.notes.trim().slice(0, 1000) : null;
+  if (status === null && notes === null) return null;
+  await env.DB.prepare('UPDATE festivals SET status = COALESCE(?, status), notes = COALESCE(?, notes) WHERE id = ?')
+    .bind(status, notes, b.id).run();
+  return { id: b.id, status, notes };
+}

@@ -8,8 +8,8 @@ import { getPlace, nameForPoint, searchPlaces, setPlace } from './weather.js';
 import { sportsProxy } from './sports.js';
 import { marketsProxy } from './markets.js';
 import {
-  COVERAGE, FACTORS, coverageBoost, coverageLabel, coverageOf, getCalendar, getNewsWeights, getWeights, opportunities, setCalendar,
-  setNewsWeights, setWeights, tradeDesk,
+  COVERAGE, FACTORS, coverageBoost, coverageLabel, coverageOf, festivals, getCalendar, getNewsWeights, getWeights, opportunities, setCalendar,
+  setFestival, setNewsWeights, setWeights, tradeDesk,
 } from './trade.js';
 
 const TABS = ['sports', 'markets', 'trade', 'local', 'film', 'tech', 'world'];
@@ -91,6 +91,11 @@ async function route(request, env, url, ctx) {
   if (path === '/api/trade/opps' && method === 'GET') {
     const { results } = await env.DB.prepare('SELECT kind, key FROM mutes').all();
     return json(await opportunities(env, new Set(results.map((r) => `${r.kind}:${r.key}`))), 200, 60);
+  }
+  if (path === '/api/trade/events' && method === 'GET') return json(await festivals(env), 200, 60);
+  if (path === '/api/trade/events' && method === 'POST') {
+    const out = await setFestival(env, await body(request));
+    return out ? json(out) : json({ error: 'bad_request' }, 400);
   }
   if (path === '/api/trade/settings' && method === 'GET') {
     const [weights, calendar, news] = await Promise.all([getWeights(env), getCalendar(env), getNewsWeights(env)]);

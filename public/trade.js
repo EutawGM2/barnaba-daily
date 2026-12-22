@@ -5,8 +5,8 @@
 
   const A = () => window.BDApp;
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const sub = (on) => `<nav class="subtabs" aria-label="The Trade">${[['desk', 'Dashboard', '#trade'], ['opps', 'Opportunities', '#trade/opps'],
-    ['calendar', 'Calendar', '#trade/calendar']].map(([k, n, h]) => `<a href="${h}"${k === on ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
+  const sub = (on) => `<nav class="subtabs four" aria-label="The Trade">${[['desk', 'Dashboard', '#trade'], ['opps', 'Opportunities', '#trade/opps'],
+    ['calendar', 'Calendar', '#trade/calendar'], ['events', 'Events', '#trade/events']].map(([k, n, h]) => `<a href="${h}"${k === on ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
 
   let settings = null; // { weights, factors, calendar } from the Worker
   async function loadSettings(force) {
@@ -305,16 +305,141 @@
     drawCalendar(view);
   }
 
+
+  // ======================================================================== Events (festivals to sponsor)
+  const KIND_NAMES = { beer: 'Beer', rtd: 'RTD', spirits: 'Spirits', wine: 'Wine', food: 'Food' };
+  const STATUS = [['', 'New'], ['looking', 'Looking into it'], ['contacted', 'Contacted'], ['sponsoring', 'Sponsoring'], ['pass', 'Not for us']];
+  const STATE_NAMES = { MD: 'Maryland', DC: 'DC', DE: 'Delaware' };
+  let evData = null, evKind = 'all', evState = 'all', evPass = false;
+  const isoDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+
+  function evWhen(f) {
+    const s = isoDay(f.start_date);
+    if (f.approx) return `${s.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })} (exact date not yet listed)`;
+    if (!f.end_date) return fmtW(s);
+    const e = isoDay(f.end_date);
+    return s.getMonth() === e.getMonth() ? `${fmtW(s)}–${e.getDate()}` : `${fmtW(s)} – ${fmtW(e)}`;
+  }
+  function evAway(f) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const days = Math.round((isoDay(f.start_date) - today) / 864e5);
+    if (days <= 0) return f.approx ? 'this month' : 'happening now';
+    if (days < 14) return `in ${days} day${days === 1 ? '' : 's'}`;
+    if (days < 70) return `in ${Math.round(days / 7)} weeks`;
+    return `in about ${Math.round(days / 30.4)} months`;
+  }
+
+  function evCard(f) {
+    const kinds = (f.kinds || '').split(',').filter(Boolean);
+    const where = [f.venue, [f.town, STATE_NAMES[f.state] || f.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+    const st = STATUS.find(([k]) => k === (f.status || '')) || STATUS[0];
+    const fresh = f.first_seen && Date.now() / 1000 - f.first_seen < 3 * 86400 && !f.status;
+    return `<article class="fest${f.status === 'pass' ? ' passed' : ''}" data-fest="${esc(f.id)}">
+      <div class="sc label">${kinds.map((k) => esc(KIND_NAMES[k] || k)).join(' · ') || 'Festival'}${fresh ? ' · <span class="fest-new">New</span>' : ''}</div>
+      <h3><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a></h3>
+      <div class="fest-when"><b>${esc(evWhen(f))}</b> <span class="muted">· ${esc(evAway(f))}</span></div>
+      ${where ? `<div class="fest-where">${esc(where)}</div>` : ''}
+      ${f.summary ? `<p class="tp">${esc(f.summary)}</p>` : ''}
+      <div class="fest-meta">${[f.organizer ? `Organizer: <b>${esc(f.organizer)}</b>` : '', f.sponsors ? '<span class="fest-spons">Mentions sponsors or vendors</span>' : '',
+        f.source && f.source !== f.organizer ? `<span class="muted">via ${esc(f.source)}</span>` : ''].filter(Boolean).join(' · ')}</div>
+      <details class="opp-why fest-track"><summary>${f.status ? `Status: ${esc(st[1])}` : 'Track this one'}${f.notes ? ' · has notes' : ''}</summary>
+        <form data-fest-edit="${esc(f.id)}">
+          <div class="wxd-legend" role="group" aria-label="Status">${STATUS.map(([k, n]) =>
+            `<button type="button" class="chip${(f.status || '') === k ? ' on' : ''}" data-fest-status="${esc(k)}">${esc(n)}</button>`).join('')}</div>
+          <label class="cal-notes">Notes (contact, package, price, deadline)
+            <textarea name="notes" rows="3" maxlength="1000">${esc(f.notes || '')}</textarea></label>
+          <div class="btn-row"><button class="btn small" type="submit">Save notes</button>
+            <button class="btn small" type="button" data-fest-share>Share</button></div>
+        </form></details>
+    </article>`;
+  }
+
+  function drawEvents(view) {
+    const all = (evData && evData.festivals) || [];
+    const kinds = Object.keys(KIND_NAMES).filter((k) => all.some((f) => (f.kinds || '').split(',').includes(k)));
+    const states = Object.keys(STATE_NAMES).filter((k) => all.some((f) => f.state === k));
+    const passes = all.filter((f) => f.status === 'pass').length;
+    const shown = all.filter((f) => (evKind === 'all' || (f.kinds || '').split(',').includes(evKind))
+      && (evState === 'all' || f.state === evState) && (evPass || f.status !== 'pass'));
+    const tracked = shown.filter((f) => ['looking', 'contacted', 'sponsoring'].includes(f.status));
+    const byMonth = new Map();
+    for (const f of shown) {
+      const m = isoDay(f.start_date).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      if (!byMonth.has(m)) byMonth.set(m, []);
+      byMonth.get(m).push(f);
+    }
+    const checked = evData && evData.checked_at ? new Date(evData.checked_at * 1000).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : null;
+    view.innerHTML = `${sub('events')}
+      <p class="tdash-sub" style="margin-top:12px">Upcoming beer, RTD, spirits, wine and food festivals in Maryland, DC and Delaware that could be worth a sponsorship.
+        Found in the news and festival calendars once a day${checked ? `, last on ${esc(checked)}` : ''}.</p>
+      <div class="wxd-legend" role="group" aria-label="Kind">
+        <button type="button" class="chip${evKind === 'all' ? ' on' : ''}" data-ev-kind="all">All (${all.length})</button>
+        ${kinds.map((k) => `<button type="button" class="chip${evKind === k ? ' on' : ''}" data-ev-kind="${k}">${KIND_NAMES[k]}</button>`).join('')}</div>
+      ${states.length > 1 ? `<div class="wxd-legend" role="group" aria-label="Where">
+        <button type="button" class="chip${evState === 'all' ? ' on' : ''}" data-ev-state="all">MD, DC & DE</button>
+        ${states.map((k) => `<button type="button" class="chip${evState === k ? ' on' : ''}" data-ev-state="${k}">${STATE_NAMES[k]}</button>`).join('')}</div>` : ''}
+      ${tracked.length ? `<section class="tdash-box"><h2 class="sc label">You're Tracking</h2>${tracked.map((f) =>
+        `<div class="cal-row"><span class="cd">${esc(fmt(isoDay(f.start_date)))}</span><span class="cl"><b>${esc(f.name)}</b> · ${esc((STATUS.find(([k]) => k === f.status) || STATUS[0])[1])}</span></div>`).join('')}</section>` : ''}
+      ${[...byMonth].map(([m, list]) => `<section class="tdash-box"><h2 class="sc label">${esc(m)}</h2>${list.map(evCard).join('')}</section>`).join('')
+        || `<p class="muted" style="margin-top:16px">${all.length ? 'Nothing matches these filters.' : 'No festivals found yet. The search runs once a day; check back tomorrow.'}</p>`}
+      ${passes ? `<p><button type="button" class="btn small" data-ev-pass>${evPass ? 'Hide' : 'Show'} the ${passes} marked “Not for us”</button></p>` : ''}
+      <p class="wxd-note">Dates and details come from the listings and news stories they were found in, read by the AI, so confirm them with the organizer.
+        Festivals usually sell sponsorships three to six months ahead. Mark one “Not for us” to tuck it away.</p>`;
+  }
+
+  async function showEvents(view) {
+    view.innerHTML = `${sub('events')}<div class="skeleton"><div style="height:200px"></div></div>`;
+    try {
+      evData = await (await fetch('/api/trade/events', { cache: 'no-store' })).json();
+      localStorage.setItem('bd-trade-events', JSON.stringify(evData));
+    } catch {
+      try { evData = JSON.parse(localStorage.getItem('bd-trade-events')); } catch { evData = null; }
+    }
+    if (!evData) { view.innerHTML = `${sub('events')}<p class="muted">Couldn’t load the festivals. Pull down to try again.</p>`; return; }
+    drawEvents(view);
+  }
+  function saveFest(id, patch, msg) {
+    const f = (evData.festivals || []).find((x) => x.id === id);
+    return A().post('/api/trade/events', { id, ...patch }).then(() => {
+      if (f) Object.assign(f, patch);
+      localStorage.setItem('bd-trade-events', JSON.stringify(evData));
+      A().toast(msg);
+      drawEvents(viewEl);
+      const open = viewEl.querySelector(`[data-fest="${CSS.escape(id)}"] .fest-track`);
+      if (open && patch.status !== 'pass') open.open = true;
+    }).catch(() => A().toast('Couldn’t save. Try again when online.'));
+  }
+
   // ======================================================================== page and taps
   let viewEl = null;
   function show(view, page) {
     viewEl = view;
     if (page === 'opps') return showOpps(view);
+    if (page === 'events') return showEvents(view);
     return showCalendar(view);
   }
 
   document.addEventListener('click', (e) => {
     if (!viewEl) return;
+    const ek = e.target.closest('[data-ev-kind]');
+    if (ek) { evKind = ek.dataset.evKind; drawEvents(viewEl); return; }
+    const es = e.target.closest('[data-ev-state]');
+    if (es) { evState = es.dataset.evState; drawEvents(viewEl); return; }
+    if (e.target.closest('[data-ev-pass]')) { evPass = !evPass; drawEvents(viewEl); return; }
+    const fs = e.target.closest('[data-fest-status]');
+    if (fs) {
+      const id = fs.closest('[data-fest-edit]').dataset.festEdit, status = fs.dataset.festStatus;
+      saveFest(id, { status }, status === 'pass' ? 'Marked “Not for us”' : 'Status saved');
+      return;
+    }
+    if (e.target.closest('[data-fest-share]')) {
+      const f = (evData.festivals || []).find((x) => x.id === e.target.closest('[data-fest-edit]').dataset.festEdit);
+      if (!f) return;
+      const text = `${f.name}: ${evWhen(f)}${f.town ? `, ${f.town}, ${f.state}` : ''}. Sponsorship worth a look?`;
+      if (navigator.share) navigator.share({ title: f.name, text, url: f.url }).catch(() => {});
+      else navigator.clipboard.writeText(`${text} ${f.url}`).then(() => A().toast('Copied'));
+      return;
+    }
     const t = e.target.closest('[data-opp-type]');
     if (t) { oppType = t.dataset.oppType; drawOpps(viewEl); return; }
     const d = e.target.closest('[data-cal-days]');
@@ -359,6 +484,12 @@
       e.preventDefault();
       const weights = Object.fromEntries([...w.querySelectorAll('input')].map((i) => [i.name, Math.max(0, Math.min(100, Math.round(Number(i.value) || 0)))]));
       saveSettings({ weights }).then(() => { A().toast('Weights saved'); drawOpps(viewEl); }).catch(() => A().toast('Couldn’t save. Try again when online.'));
+      return;
+    }
+    const fe = e.target.closest('[data-fest-edit]');
+    if (fe) {
+      e.preventDefault();
+      saveFest(fe.dataset.festEdit, { notes: String(new FormData(fe).get('notes') || '').trim() }, 'Notes saved');
       return;
     }
     const c = e.target.closest('[data-cal-edit]');

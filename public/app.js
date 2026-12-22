@@ -476,8 +476,8 @@
   }
 
   // ---------- The Trade dashboard ----------
-  const tradeSub = (on) => `<nav class="subtabs" aria-label="The Trade">${[['desk', 'Dashboard', '#trade'], ['opps', 'Opportunities', '#trade/opps'],
-    ['calendar', 'Calendar', '#trade/calendar']].map(([k, n, h]) => `<a href="${h}"${k === on ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
+  const tradeSub = (on) => `<nav class="subtabs four" aria-label="The Trade">${[['desk', 'Dashboard', '#trade'], ['opps', 'Opportunities', '#trade/opps'],
+    ['calendar', 'Calendar', '#trade/calendar'], ['events', 'Events', '#trade/events']].map(([k, n, h]) => `<a href="${h}"${k === on ? ' aria-current="page"' : ''}>${n}</a>`).join('')}</nav>`;
 
   // Your last visit, for "What Changed Overnight": read once per app session, then moved to now.
   let tradeSeenAt = null;
@@ -1610,7 +1610,7 @@
     if (!window.BDSports) { view.innerHTML = `${sportsSub('')}<p class="muted">Loading…</p>`; return Promise.resolve(); }
     return Promise.resolve(window.BDSports.show(view, current.slice(7), force));
   }
-  const isTradePage = (r) => /^trade\/(opps|calendar)$/.test(r || '');
+  const isTradePage = (r) => /^trade\/(opps|calendar|events)$/.test(r || '');
   const isFilmPage = (r) => /^film\/(boxoffice|calendar|awards)$/.test(r || '');
   const isMarketsPage = (r) => /^markets\/(holdings|board|week|earnings|tools)$/.test(r || '');
   function showMarkets(force) {

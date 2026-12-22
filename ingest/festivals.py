@@ -7,7 +7,7 @@ Where festivals are found:
   - Google News searches for festival announcements in MD, DC and DE (the last 30 days of news), one search per
     kind of festival and place, plus calls for sponsors and vendors
   - Trade and local stories the news job has already collected (for example Brewbound press releases)
-  - Event calendars: Brewers Association of Maryland, Maryland Wineries Association, Visit Southern Delaware
+  - Event calendars: Brewers Association of Maryland, Maryland Wineries Association
   - Eventbrite listings for beer, wine, spirits and food festivals in MD, DC and DE
   - Yearly festival lists: the Maryland Manual's food and ethnic festival lists (Maryland State Archives) and
     Festival Guides & Reviews' Maryland/DC and Delaware guides
@@ -41,6 +41,9 @@ from cloudflare import D1  # noqa: E402
 from feeds import gnews  # noqa: E402
 from ingest import UA, blocked, clean_text, domain  # noqa: E402
 from tags import TAG_CLAUDE_MODEL, TAG_MODELS  # noqa: E402
+
+# The fast models, with Google's newest light model second (an older one in TAG_MODELS is closed to new users).
+FEST_MODELS = list(dict.fromkeys([TAG_MODELS[0], "gemini-3.5-flash-lite", *TAG_MODELS[1:]]))
 
 DRY = "--dry-run" in sys.argv
 NOW = int(time.time())
@@ -95,16 +98,16 @@ SEARCHES = [gnews(f"{q} {w}", "trade", f"News: {k} festivals, {p}", days=30) for
 CALENDARS = [
     ("Brewers Association of Maryland", "https://marylandbeer.org/wp-json/tribe/events/v1/events"),
     ("Maryland Wineries Association", "https://marylandwine.com/wp-json/tribe/events/v1/events"),
-    ("Visit Southern Delaware", "https://visitsoutherndelaware.com/wp-json/tribe/events/v1/events"),
 ]
 # Community calendars: only events whose listing asks for sponsors, vendors or donations are kept.
 COMMUNITY_CALENDARS = [
     ("Eye On Annapolis", "https://www.eyeonannapolis.net/wp-json/tribe/events/v1/events"),
     ("Annapolis Maritime Museum", "https://www.amaritime.org/wp-json/tribe/events/v1/events"),
-    ("Visit Southern Delaware", "https://visitsoutherndelaware.com/wp-json/tribe/events/v1/events"),
 ]
 # Eventbrite search pages carry their events as structured data (schema.org Event), so no AI is needed.
-EVENTBRITE = [f"https://www.eventbrite.com/d/{place}/{what}/" for place in ("md", "dc--washington", "de")
+# Eventbrite wants a city (a whole-state page answers 404).
+EVENTBRITE = [f"https://www.eventbrite.com/d/{place}/{what}/" for place in ("md--baltimore", "md--annapolis", "md--frederick", "md--ocean-city",
+                                                                            "dc--washington", "de--wilmington", "de--dover", "de--rehoboth-beach")
               for what in ("beer-festival", "wine-festival", "spirits-festival", "food-festival")]
 # Yearly lists, read by the AI when the page changes. Only the lines about drinks or food are sent.
 LISTS = [
@@ -171,7 +174,9 @@ def _clean(s: str | None) -> str:
 
 def tidy_name(name: str) -> str:
     """'13th Annual Historic Odessa Brewfest 2027' -> 'Historic Odessa Brewfest'."""
-    n = re.sub(r"^(the\s+)?(\d+(st|nd|rd|th)\s+)?annual\s+", "", _clean(name), flags=re.I)
+    n = re.sub(r"\s*\|.*$", "", _clean(name))  # 'Rum Fest | Washington, DC |'
+    n = re.sub(r"[\s:–-]*\b(vendor|sponsor|exhibitor)s?\b.{0,20}\b(application|registration|sign[- ]?up|form|package)s?\b.*$", "", n, flags=re.I)
+    n = re.sub(r"^(the\s+)?(\d+(st|nd|rd|th)\s+)?annual\s+", "", n, flags=re.I)
     n = re.sub(r"[\s,:–-]*\b(19|20)\d\d\b\s*$", "", n)
     n = re.sub(r"^(19|20)\d\d\s+", "", n)
     return n.strip(" -–:,") or _clean(name)
@@ -385,7 +390,7 @@ def eventbrite(url: str) -> tuple[list[dict], str]:
         out.append({
             "name": tidy_name(name)[:160], "kinds": kinds, "start": start, "end": end if end and end > start else None, "approx": 0,
             "venue": _clean(loc.get("name"))[:120], "town": _clean(addr.get("addressLocality"))[:60], "state": state,
-            "organizer": _clean(org.get("name"))[:120], "sponsors": bool(ASKS.search(desc)), "asks": asks_of(desc),
+            "organizer": _clean(org.get("name"))[:120], "sponsors": bool(ASKS.search(f"{name} {desc}")), "asks": asks_of(f"{name} {desc}"),
             "summary": (desc[:220].rsplit(" ", 1)[0] + "…") if len(desc) > 220 else desc,
             "url": e.get("url") or url, "source": "Eventbrite",
         })
@@ -405,7 +410,7 @@ def read_items(items: list[dict], calls_left: int) -> tuple[list[dict], set[str]
                               for n, it in enumerate(batch, 1))
         try:
             data, used = capped(lambda: generate_json(SYSTEM, PROMPT.format(today=TODAY.isoformat(), kinds=json.dumps(KINDS), items=listing),
-                                                      models=TAG_MODELS, tries=2, claude_model=TAG_CLAUDE_MODEL), secs=240)
+                                                      models=FEST_MODELS, tries=2, claude_model=TAG_CLAUDE_MODEL), secs=240)
         except (AIError, TimeoutError) as ex:
             report.append(f"AI: couldn't read a batch ({str(ex)[:150]}); it's tried again tomorrow")
             print(report[-1], flush=True)
@@ -476,20 +481,97 @@ def merge(fests: list[dict]) -> list[dict]:
         if not cur:
             out[r["id"]] = r
             continue
-        if r["approx"] < cur["approx"]:
-            cur.update({k: r[k] for k in ("start_date", "end_date", "approx", "url", "source")})
-        for k in ("venue", "town", "organizer", "summary", "asks"):
-            cur[k] = cur[k] or r[k]
-        cur["sponsors"] = max(cur["sponsors"], r["sponsors"])
-        cur["kinds"] = ",".join(dict.fromkeys((cur["kinds"] + "," + r["kinds"]).strip(",").split(",")))
-    return list(out.values())
+        combine(cur, r)
+    return fold(list(out.values()))
+
+
+STOP = {"the", "annual", "festival", "festivals", "fest", "and", "of", "at", "a", "in", "on", "s", "day", "days", "edition", "official",
+        "week", "weeks"}
+
+
+def _tokens(r: dict) -> set[str]:
+    town = set(re.findall(r"[a-z0-9]+", (r.get("town") or "").lower()))
+    words = re.findall(r"[a-z0-9]+", r["name"].lower().replace("&", " and ").replace("’", "'").replace("'s", ""))
+    return {w for w in words if w not in STOP and w not in town and not re.fullmatch(r"(19|20)\d\d|\d+(st|nd|rd|th)", w)}
+
+
+def same_festival(a: dict, b: dict) -> bool:
+    """The same festival found under two names ('Ice & Oyster Fest' and 'Cambridge Ice and Oyster Fest')."""
+    if a["state"] != b["state"]:
+        return False
+    da, db_ = date.fromisoformat(a["start_date"]), date.fromisoformat(b["start_date"])
+    if a.get("approx") or b.get("approx"):
+        if (da.year, da.month) != (db_.year, db_.month):
+            return False
+    elif abs((da - db_).days) > 7:
+        return False
+    ta, tb = _tokens(a), _tokens(b)
+    if not ta or not tb:
+        return False
+    ta_town, tb_town = (a.get("town") or "").lower(), (b.get("town") or "").lower()
+    overlap = len(ta & tb) / len(ta | tb)
+    if ta_town and tb_town and ta_town != tb_town:
+        return overlap >= 0.8  # different towns: only when the names are nearly the same
+    return overlap >= 0.5 or (ta_town == tb_town != "" and (ta <= tb or tb <= ta))
+
+
+def combine(cur: dict, r: dict) -> None:
+    if r["approx"] < cur["approx"]:
+        cur.update({k: r[k] for k in ("start_date", "end_date", "approx", "url", "source")})
+    for k in ("venue", "town", "organizer", "summary", "asks"):
+        cur[k] = cur[k] or r[k]
+    cur["sponsors"] = max(cur["sponsors"], r["sponsors"])
+    cur["kinds"] = ",".join(dict.fromkeys((cur["kinds"] + "," + r["kinds"]).strip(",").split(",")))
+
+
+def fold(rows: list[dict]) -> list[dict]:
+    """Merges rows that are the same festival under different names; the one with an exact date leads."""
+    kept: list[dict] = []
+    for r in sorted(rows, key=lambda r: (r["approx"], r["start_date"])):
+        match = next((k for k in kept if same_festival(k, r)), None)
+        if match:
+            combine(match, r)
+        else:
+            kept.append(r)
+    return kept
+
+
+def match_saved(db: D1, rows: list[dict]) -> list[str]:
+    """Gives each new row the id of a saved festival it duplicates, and clears saved duplicates of each other
+    (keeping the one Chris has marked or written notes on). Returns report lines."""
+    saved = db.query("SELECT id, name, start_date, approx, town, state, status, notes, first_seen FROM festivals "
+                     "WHERE COALESCE(end_date, start_date) >= ?", [(TODAY - timedelta(days=1)).isoformat()])
+    saved.sort(key=lambda r: (0 if (r["status"] or r["notes"]) else 1, r["approx"], r["first_seen"] or 0))
+    keep, drop = [], []
+    for r in saved:
+        if any(same_festival(k, r) for k in keep) and not (r["status"] or r["notes"]):
+            drop.append(r["id"])
+        else:
+            keep.append(r)
+    for i in range(0, len(drop), 90):
+        part = drop[i:i + 90]
+        db.query(f"DELETE FROM festivals WHERE id IN ({','.join('?' * len(part))})", part)
+    moved = 0
+    for r in rows:
+        k = next((k for k in keep if k["id"] != r["id"] and same_festival(k, r)), None)
+        if k:
+            r["id"], moved = k["id"], moved + 1
+    # Two new rows can now share an id: fold them into one before saving.
+    out: dict[str, dict] = {}
+    for r in rows:
+        if r["id"] in out:
+            combine(out[r["id"]], r)
+        else:
+            out[r["id"]] = r
+    rows[:] = list(out.values())
+    return [f"Duplicates: {len(drop)} saved duplicates cleared, {moved} found again under another name"]
 
 
 def save(db: D1, rows: list[dict]) -> None:
     per = 100 // len(COLUMNS)
     ph = "(" + ",".join("?" * len(COLUMNS)) + ")"
     # A festival found again keeps Chris's status and notes, and when it was first seen.
-    upsert = (" ON CONFLICT(id) DO UPDATE SET name = excluded.name,"
+    upsert = (" ON CONFLICT(id) DO UPDATE SET"
               " start_date = CASE WHEN excluded.approx <= festivals.approx THEN excluded.start_date ELSE festivals.start_date END,"
               " end_date = CASE WHEN excluded.approx <= festivals.approx THEN excluded.end_date ELSE festivals.end_date END,"
               " approx = MIN(excluded.approx, festivals.approx),"
@@ -589,6 +671,7 @@ def main():
                       f"{' · sponsors' if r['sponsors'] else ''} ({r['source']})")
     if db:
         if rows:
+            report += match_saved(db, rows)
             save(db, rows)
         db.query("INSERT OR REPLACE INTO settings (key, value) VALUES ('festivals_read', ?)", [json.dumps(read[-2000:])])
     print("\n".join(report))

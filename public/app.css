@@ -353,6 +353,9 @@ body.offline #view::before {
   text-decoration: none; color: var(--ink); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 460px) { .subtabs a { padding: 6px 11px; font-size: calc(12px * var(--fs)); letter-spacing: .05em; } }
 @media (max-width: 359px) { .subtabs a { padding: 6px 8px; font-size: calc(11px * var(--fs)); letter-spacing: 0; } }
+/* Four sub-pages (The Trade) need a little less room per label to show in full on a phone. */
+@media (max-width: 460px) { .subtabs.four a { padding: 6px 8px; font-size: calc(11px * var(--fs)); letter-spacing: .02em; } }
+@media (max-width: 359px) { .subtabs.four a { padding: 6px 5px; font-size: calc(10px * var(--fs)); letter-spacing: 0; } }
 .subtabs a[aria-current] { background: var(--desk, var(--accent)); color: var(--paper); }
 .sb-leagues { display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 10px; scrollbar-width: none; }
 .sb-leagues::-webkit-scrollbar { display: none; }
@@ -1077,3 +1080,17 @@ i.s1 { background: var(--s1); } i.s2 { background: var(--s2); } i.s3 { backgroun
 .folded > .fold-head::after { transform: translateY(1px) rotate(-135deg); }
 .folded > :not(.fold-head) { display: none !important; }
 .folded > .fold-head { margin-bottom: 0; }
+
+/* The Trade: Events (festivals to sponsor) */
+.fest { padding: 10px 0 12px; border-bottom: 1px solid var(--hair); }
+.fest:last-of-type { border-bottom: 0; }
+.fest .label { margin: 0; font-size: calc(10px * var(--fs)); }
+.fest h3 { font: 700 calc(19px * var(--fs))/1.2 var(--display); margin: 2px 0 3px; }
+.fest h3 a { color: var(--ink); text-decoration: none; }
+.fest-when { font-size: calc(14px * var(--fs)); }
+.fest-where { font-size: calc(14px * var(--fs)); color: var(--muted); }
+.fest-meta { font-size: calc(13px * var(--fs)); margin-top: 3px; }
+.fest-spons { color: var(--desk, var(--accent)); font-weight: 600; }
+.fest-new { color: var(--accent); }
+.fest.passed { opacity: .55; }
+.fest-track form { margin-top: 4px; }

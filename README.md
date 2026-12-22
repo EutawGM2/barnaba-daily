@@ -9,7 +9,7 @@ See `CLAUDE.md` for the full brief.
 - `src/markets.js` — the Markets ticker lookup (Yahoo chart and search, passed through)
 - `src/push.js` — web push (VAPID + aes128gcm) with WebCrypto
 - `migrations/` — D1 database tables
-- `ingest/` — the robots (Python): news + topic tags (`ingest.py`, `tags.py`), the 6 AM briefing (`briefing.py`), license notices (`openings.py`), festivals for The Trade's Events page (`festivals.py`: news, festival calendars, Eventbrite and yearly festival lists), the Markets pages: holdings, index board, calendar and earnings (`markets.py`)
+- `ingest/` — the robots (Python): news + topic tags (`ingest.py`, `tags.py`), the 6 AM briefing (`briefing.py`), license notices (`openings.py`), festivals and local events wanting sponsors for The Trade's Events page (`festivals.py`), the Markets pages: holdings, index board, calendar and earnings (`markets.py`)
 - `.github/workflows/` — `deploy` (on push to main), `ingest`, `briefing`, `openings` (started by the Worker; GitHub schedules are backups),
   `feed-check` and `live-check` (tests on work branches)
 

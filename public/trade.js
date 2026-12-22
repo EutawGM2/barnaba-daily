@@ -307,10 +307,14 @@
 
 
   // ======================================================================== Events (festivals to sponsor)
-  const KIND_NAMES = { beer: 'Beer', rtd: 'RTD', spirits: 'Spirits', wine: 'Wine', food: 'Food' };
+  const KIND_NAMES = { beer: 'Beer', rtd: 'RTD', spirits: 'Spirits', wine: 'Wine', food: 'Food',
+    music: 'Music', arts: 'Arts', film: 'Film', gaming: 'Gaming', cultural: 'Cultural', community: 'Town & community' };
+  const DRINK_KINDS = ['beer', 'rtd', 'spirits', 'wine', 'food'];
+  const kindsOf = (f) => (f.kinds || '').split(',').filter(Boolean);
+  const isLocal = (f) => !kindsOf(f).some((k) => DRINK_KINDS.includes(k)); // a local event that asks for sponsors or donations
   const STATUS = [['', 'New'], ['looking', 'Looking into it'], ['contacted', 'Contacted'], ['sponsoring', 'Sponsoring'], ['pass', 'Not for us']];
   const STATE_NAMES = { MD: 'Maryland', DC: 'DC', DE: 'Delaware' };
-  let evData = null, evKind = 'all', evState = 'all', evPass = false;
+  let evData = null, evGroup = 'all', evKind = 'all', evState = 'all', evPass = false, evAsk = false;
   const isoDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 
   function evWhen(f) {
@@ -335,12 +339,12 @@
     const st = STATUS.find(([k]) => k === (f.status || '')) || STATUS[0];
     const fresh = f.first_seen && Date.now() / 1000 - f.first_seen < 3 * 86400 && !f.status;
     return `<article class="fest${f.status === 'pass' ? ' passed' : ''}" data-fest="${esc(f.id)}">
-      <div class="sc label">${kinds.map((k) => esc(KIND_NAMES[k] || k)).join(' · ') || 'Festival'}${fresh ? ' · <span class="fest-new">New</span>' : ''}</div>
+      <div class="sc label">${isLocal(f) ? 'Local event · ' : ''}${kinds.map((k) => esc(KIND_NAMES[k] || k)).join(' · ') || 'Festival'}${fresh ? ' · <span class="fest-new">New</span>' : ''}</div>
       <h3><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a></h3>
       <div class="fest-when"><b>${esc(evWhen(f))}</b> <span class="muted">· ${esc(evAway(f))}</span></div>
       ${where ? `<div class="fest-where">${esc(where)}</div>` : ''}
       ${f.summary ? `<p class="tp">${esc(f.summary)}</p>` : ''}
-      <div class="fest-meta">${[f.organizer ? `Organizer: <b>${esc(f.organizer)}</b>` : '', f.sponsors ? '<span class="fest-spons">Mentions sponsors or vendors</span>' : '',
+      <div class="fest-meta">${[f.organizer ? `Organizer: <b>${esc(f.organizer)}</b>` : '', f.sponsors ? `<span class="fest-spons">Looking for ${esc(f.asks || 'sponsors or vendors')}</span>` : '',
         f.source && f.source !== f.organizer ? `<span class="muted">via ${esc(f.source)}</span>` : ''].filter(Boolean).join(' · ')}</div>
       <details class="opp-why fest-track"><summary>${f.status ? `Status: ${esc(st[1])}` : 'Track this one'}${f.notes ? ' · has notes' : ''}</summary>
         <form data-fest-edit="${esc(f.id)}">
@@ -355,11 +359,14 @@
   }
 
   function drawEvents(view) {
-    const all = (evData && evData.festivals) || [];
-    const kinds = Object.keys(KIND_NAMES).filter((k) => all.some((f) => (f.kinds || '').split(',').includes(k)));
+    const all = ((evData && evData.festivals) || []).slice().sort((a, b) => a.start_date.localeCompare(b.start_date));
+    const inGroup = all.filter((f) => evGroup === 'all' || (evGroup === 'local') === isLocal(f));
+    const kinds = Object.keys(KIND_NAMES).filter((k) => inGroup.some((f) => kindsOf(f).includes(k)));
+    if (!kinds.includes(evKind)) evKind = 'all';
+    const locals = all.filter(isLocal).length;
     const states = Object.keys(STATE_NAMES).filter((k) => all.some((f) => f.state === k));
     const passes = all.filter((f) => f.status === 'pass').length;
-    const shown = all.filter((f) => (evKind === 'all' || (f.kinds || '').split(',').includes(evKind))
+    const shown = inGroup.filter((f) => (evKind === 'all' || kindsOf(f).includes(evKind)) && (!evAsk || f.sponsors)
       && (evState === 'all' || f.state === evState) && (evPass || f.status !== 'pass'));
     const tracked = shown.filter((f) => ['looking', 'contacted', 'sponsoring'].includes(f.status));
     const byMonth = new Map();
@@ -370,10 +377,14 @@
     }
     const checked = evData && evData.checked_at ? new Date(evData.checked_at * 1000).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : null;
     view.innerHTML = `${sub('events')}
-      <p class="tdash-sub" style="margin-top:12px">Upcoming beer, RTD, spirits, wine and food festivals in Maryland, DC and Delaware that could be worth a sponsorship.
+      <p class="tdash-sub" style="margin-top:12px">Upcoming beer, RTD, spirits, wine and food festivals in Maryland, DC and Delaware that could be worth a sponsorship,
+        and local events (town festivals, concerts, music, film, art, cultural and gaming festivals) that are asking for sponsors, vendors or beverage donations.
         Found in the news and festival calendars once a day${checked ? `, last on ${esc(checked)}` : ''}.</p>
+      <div class="wxd-legend" role="group" aria-label="Show">${[['all', `Everything (${all.length})`], ['drinks', `Drink & food festivals (${all.length - locals})`],
+        ['local', `Local events (${locals})`]].map(([k, n]) => `<button type="button" class="chip${evGroup === k ? ' on' : ''}" data-ev-group="${k}">${n}</button>`).join('')}
+        <button type="button" class="chip${evAsk ? ' on' : ''}" data-ev-ask aria-pressed="${evAsk}">Asking for sponsors</button></div>
       <div class="wxd-legend" role="group" aria-label="Kind">
-        <button type="button" class="chip${evKind === 'all' ? ' on' : ''}" data-ev-kind="all">All (${all.length})</button>
+        <button type="button" class="chip${evKind === 'all' ? ' on' : ''}" data-ev-kind="all">All kinds</button>
         ${kinds.map((k) => `<button type="button" class="chip${evKind === k ? ' on' : ''}" data-ev-kind="${k}">${KIND_NAMES[k]}</button>`).join('')}</div>
       ${states.length > 1 ? `<div class="wxd-legend" role="group" aria-label="Where">
         <button type="button" class="chip${evState === 'all' ? ' on' : ''}" data-ev-state="all">MD, DC & DE</button>
@@ -381,7 +392,7 @@
       ${tracked.length ? `<section class="tdash-box"><h2 class="sc label">You're Tracking</h2>${tracked.map((f) =>
         `<div class="cal-row"><span class="cd">${esc(fmt(isoDay(f.start_date)))}</span><span class="cl"><b>${esc(f.name)}</b> · ${esc((STATUS.find(([k]) => k === f.status) || STATUS[0])[1])}</span></div>`).join('')}</section>` : ''}
       ${[...byMonth].map(([m, list]) => `<section class="tdash-box"><h2 class="sc label">${esc(m)}</h2>${list.map(evCard).join('')}</section>`).join('')
-        || `<p class="muted" style="margin-top:16px">${all.length ? 'Nothing matches these filters.' : 'No festivals found yet. The search runs once a day; check back tomorrow.'}</p>`}
+        || `<p class="muted" style="margin-top:16px">${all.length ? 'Nothing matches these filters.' : 'Nothing found yet. The search runs once a day; check back tomorrow.'}</p>`}
       ${passes ? `<p><button type="button" class="btn small" data-ev-pass>${evPass ? 'Hide' : 'Show'} the ${passes} marked “Not for us”</button></p>` : ''}
       <p class="wxd-note">Dates and details come from the listings and news stories they were found in, read by the AI, so confirm them with the organizer.
         Festivals usually sell sponsorships three to six months ahead. Mark one “Not for us” to tuck it away.</p>`;
@@ -423,6 +434,9 @@
     if (!viewEl) return;
     const ek = e.target.closest('[data-ev-kind]');
     if (ek) { evKind = ek.dataset.evKind; drawEvents(viewEl); return; }
+    const eg = e.target.closest('[data-ev-group]');
+    if (eg) { evGroup = eg.dataset.evGroup; evKind = 'all'; drawEvents(viewEl); return; }
+    if (e.target.closest('[data-ev-ask]')) { evAsk = !evAsk; drawEvents(viewEl); return; }
     const es = e.target.closest('[data-ev-state]');
     if (es) { evState = es.dataset.evState; drawEvents(viewEl); return; }
     if (e.target.closest('[data-ev-pass]')) { evPass = !evPass; drawEvents(viewEl); return; }

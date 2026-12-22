@@ -289,7 +289,7 @@ export async function festivals(env) {
   const today = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); // close enough to New York's date
   try {
     const { results } = await env.DB.prepare(
-      `SELECT id, name, kinds, start_date, end_date, approx, venue, town, state, organizer, sponsors, summary, url, source,
+      `SELECT id, name, kinds, start_date, end_date, approx, venue, town, state, organizer, sponsors, asks, summary, url, source,
         first_seen, status, notes FROM festivals WHERE COALESCE(end_date, start_date) >= ? ORDER BY start_date, name LIMIT 300`,
     ).bind(today).all();
     const last = await env.DB.prepare('SELECT MAX(fetched_at) AS t FROM festivals').first();
